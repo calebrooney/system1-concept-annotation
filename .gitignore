@@ -1,6 +1,6 @@
 # OS
 .DS_Store
-.cursor
+
 # Python
 .venv/
 __pycache__/
@@ -35,3 +35,7 @@ Derm7pt/release_v0/
 *.out
 *.synctex.gz
 *.toc
+
+# Cursor
+.cursorrules
+.cursor/rules/

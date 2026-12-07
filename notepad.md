@@ -13,8 +13,9 @@ Use Jev to label predefined concepts, with human review for uncertain cases. Com
 - how to determine satisfactory concept label accuracy, especially before generalizing to unlabeled annotation?
 - for existing labeled datasets, how to ensure no JEV training contamination?
   - Text-only probe: ask the concept Noul/Choice with the image removed but class name/ID present. High accuracy with no pixels = recalling dataset structure. Report full-image vs text-only gap per model; worst case gap = 0.
-- Just OpenJev, OpenJev then Typesafe, or both at start?
-- Use one of or all 3 datasets? Use them in same way as part of experimental variety or use each for different experimental purpose (ie 3 groups/experiment or 3 experiments)?
+
+- Use datasets each for different experimental purpose 
+  - CUB: reproduce trained CBM and DNN from paper and compare against JEV-labeled CBM 
 - experimental groups across different Jev strategies??	
   - strat 1: loop boolean/noul over k concepts for n data points
   - strat 2: make k choices for each n
