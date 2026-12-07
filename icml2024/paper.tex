@@ -1,0 +1,98 @@
+%%%%%%%% ICML 2024 BAREBONES TEMPLATE %%%%%%%%%%%%%%%%%
+
+\documentclass{article}
+
+% Packages for figures and better typesetting
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{subfigure}
+\usepackage{booktabs}
+
+% hyperref makes clickable links
+\usepackage{hyperref}
+
+% Make hyperref and algorithmic work together
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+% Use [accepted] for camera-ready; omit for blind submission
+\usepackage[accepted]{icml2024}
+
+% Math packages
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{amsthm}
+
+% cleveref
+\usepackage[capitalize,noabbrev]{cleveref}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% THEOREMS
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{assumption}[theorem]{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+% Short running title
+\icmltitlerunning{}
+
+\begin{document}
+
+\twocolumn[
+\icmltitle{}
+
+\icmlsetsymbol{equal}{*}
+
+\begin{icmlauthorlist}
+\icmlauthor{}{}
+\end{icmlauthorlist}
+
+\icmlaffiliation{}{}
+
+\icmlcorrespondingauthor{}{}
+
+\icmlkeywords{Machine Learning, ICML}
+
+\vskip 0.3in
+]
+
+\printAffiliationsAndNotice{\icmlEqualContribution}
+
+\begin{abstract}
+
+\end{abstract}
+
+\section{Introduction}
+\label{submission}
+
+\section{Related Work}
+
+\section{Method}
+
+\section{Experiments}
+
+\section{Conclusion}
+
+\section*{Impact Statement}
+
+% References
+\nocite{langley00}
+\bibliography{example_paper}
+\bibliographystyle{icml2024}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% APPENDIX
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\newpage
+\appendix
+\onecolumn
+\section{Appendix}
+
+\end{document}

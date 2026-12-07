@@ -1,0 +1,351 @@
+{
+  "access": {
+    "embargo": {
+      "active": false,
+      "reason": null
+    },
+    "files": "public",
+    "record": "public",
+    "status": "open"
+  },
+  "created": "2023-08-19T07:20:00.254897+00:00",
+  "custom_fields": {
+    "caltech:groups": [
+      {
+        "id": "Computation-&-Neural-Systems-Technical-Reports",
+        "title": {
+          "en": "Computation & Neural Systems Technical Reports"
+        }
+      }
+    ],
+    "caltech:series": "Computation & Neural Systems Technical Report",
+    "caltech:series_number": "2010-001"
+  },
+  "deletion_status": {
+    "is_deleted": false,
+    "status": "P"
+  },
+  "files": {
+    "count": 1,
+    "enabled": true,
+    "entries": {
+      "CUB_200_2011.pdf": {
+        "access": {
+          "hidden": false
+        },
+        "checksum": "md5:71afd36b0d380052a5e665739984b6d4",
+        "ext": "pdf",
+        "id": "536c1fc2-dd1e-4368-8cc4-81da995a9966",
+        "key": "CUB_200_2011.pdf",
+        "links": {
+          "content": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/files/CUB_200_2011.pdf/content",
+          "iiif_api": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21:CUB_200_2011.pdf/full/full/0/default.png",
+          "iiif_base": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21:CUB_200_2011.pdf",
+          "iiif_canvas": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21/canvas/CUB_200_2011.pdf",
+          "iiif_info": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21:CUB_200_2011.pdf/info.json",
+          "self": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/files/CUB_200_2011.pdf"
+        },
+        "metadata": null,
+        "mimetype": "application/pdf",
+        "size": 3376070,
+        "storage_class": "L"
+      }
+    },
+    "order": [],
+    "total_bytes": 3376070
+  },
+  "id": "cvm3y-5hh21",
+  "is_draft": false,
+  "is_published": true,
+  "links": {
+    "access": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/access",
+    "access_grants": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/access/grants",
+    "access_links": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/access/links",
+    "access_request": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/access/request",
+    "access_users": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/access/users",
+    "communities": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/communities",
+    "communities-suggestions": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/communities-suggestions",
+    "draft": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/draft",
+    "files": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/files",
+    "latest": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/versions/latest",
+    "latest_html": "https://authors.library.caltech.edu/records/cvm3y-5hh21/latest",
+    "media_files": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/media-files",
+    "parent": "https://authors.library.caltech.edu/api/records/24h68-cj693",
+    "parent_html": "https://authors.library.caltech.edu/records/24h68-cj693",
+    "preview_html": "https://authors.library.caltech.edu/records/cvm3y-5hh21?preview=1",
+    "requests": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/requests",
+    "reserve_doi": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/draft/pids/doi",
+    "self": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21",
+    "self_html": "https://authors.library.caltech.edu/records/cvm3y-5hh21",
+    "self_iiif_manifest": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21/manifest",
+    "self_iiif_sequence": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21/sequence/default",
+    "thumbnails": {
+      "10": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21:CUB_200_2011.pdf/full/%5E10,/0/default.jpg",
+      "100": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21:CUB_200_2011.pdf/full/%5E100,/0/default.jpg",
+      "1200": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21:CUB_200_2011.pdf/full/%5E1200,/0/default.jpg",
+      "250": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21:CUB_200_2011.pdf/full/%5E250,/0/default.jpg",
+      "50": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21:CUB_200_2011.pdf/full/%5E50,/0/default.jpg",
+      "750": "https://authors.library.caltech.edu/api/iiif/record:cvm3y-5hh21:CUB_200_2011.pdf/full/%5E750,/0/default.jpg"
+    },
+    "versions": "https://authors.library.caltech.edu/api/records/cvm3y-5hh21/versions"
+  },
+  "media_files": {
+    "count": 0,
+    "enabled": false,
+    "entries": {},
+    "order": [],
+    "total_bytes": 0
+  },
+  "metadata": {
+    "additional_descriptions": [
+      {
+        "description": "If you use CUB-200 in your work, please cite the technical report:\n    Welinder P., Branson S., Mita T., Wah C., Schroff F., Belongie S., Perona, P. \"Caltech-UCSD Birds 200\". California Institute of Technology. CNS-TR-2010-001. 2010.",
+        "type": {
+          "id": "additional",
+          "title": {
+            "de": "Sonstige",
+            "en": "Additional Information"
+          }
+        }
+      },
+      {
+        "description": "<p>Published - <a href=\"/records/cvm3y-5hh21/files/CUB_200_2011.pdf?download=1\">CUB_200_2011.pdf</a></p>",
+        "type": {
+          "id": "attached-files",
+          "title": {
+            "de": "Sonstige",
+            "en": "Attached Files"
+          }
+        }
+      }
+    ],
+    "creators": [
+      {
+        "person_or_org": {
+          "family_name": "Wah",
+          "given_name": "Catherine",
+          "identifiers": [
+            {
+              "identifier": "Wah-Catherine",
+              "scheme": "clpid"
+            }
+          ],
+          "name": "Wah, Catherine",
+          "type": "personal"
+        }
+      },
+      {
+        "person_or_org": {
+          "family_name": "Branson",
+          "given_name": "Steve",
+          "identifiers": [
+            {
+              "identifier": "Branson-S",
+              "scheme": "clpid"
+            }
+          ],
+          "name": "Branson, Steve",
+          "type": "personal"
+        }
+      },
+      {
+        "person_or_org": {
+          "family_name": "Welinder",
+          "given_name": "Peter",
+          "identifiers": [
+            {
+              "identifier": "Welinder-P",
+              "scheme": "clpid"
+            }
+          ],
+          "name": "Welinder, Peter",
+          "type": "personal"
+        }
+      },
+      {
+        "person_or_org": {
+          "family_name": "Perona",
+          "given_name": "Pietro",
+          "identifiers": [
+            {
+              "identifier": "Perona-P",
+              "scheme": "clpid"
+            },
+            {
+              "identifier": "0000-0002-7583-5809",
+              "scheme": "orcid"
+            }
+          ],
+          "name": "Perona, Pietro",
+          "type": "personal"
+        }
+      },
+      {
+        "person_or_org": {
+          "family_name": "Belongie",
+          "given_name": "Serge",
+          "identifiers": [
+            {
+              "identifier": "Belongie-S",
+              "scheme": "clpid"
+            },
+            {
+              "identifier": "0000-0002-0388-5217",
+              "scheme": "orcid"
+            }
+          ],
+          "name": "Belongie, Serge",
+          "type": "personal"
+        }
+      }
+    ],
+    "dates": [
+      {
+        "date": "2011-10-26",
+        "description": "Created from EPrint's datestamp field",
+        "type": {
+          "id": "created",
+          "title": {
+            "de": "Erstellt",
+            "en": "Created"
+          }
+        }
+      },
+      {
+        "date": "2021-11-23",
+        "description": "Created from EPrint's last_modified field",
+        "type": {
+          "id": "updated",
+          "title": {
+            "de": "Aktualisiert",
+            "en": "Updated"
+          }
+        }
+      }
+    ],
+    "description": "CUB-200-2011 is an extended version of CUB-200 [7], a challenging dataset of 200 bird species. The extended version roughly doubles the number of images per category and adds new part localization annotations. All images are annotated with bounding boxes, part locations, and at- tribute labels. Images and annotations were filtered by mul- tiple users of Mechanical Turk. We introduce benchmarks and baseline experiments for multi-class categorization and part localization.",
+    "identifiers": [
+      {
+        "identifier": "27452",
+        "scheme": "eprintid"
+      },
+      {
+        "identifier": "CaltechAUTHORS:20111026-120541847",
+        "scheme": "resolverid"
+      }
+    ],
+    "publication_date": "2011-07",
+    "publisher": "California Institute of Technology",
+    "related_identifiers": [
+      {
+        "identifier": "http://www.vision.caltech.edu/visipedia/CUB-200.html",
+        "relation_type": {
+          "id": "describes",
+          "title": {
+            "de": "Beschreibt",
+            "en": "Describes"
+          }
+        },
+        "scheme": "url"
+      }
+    ],
+    "resource_type": {
+      "id": "publication-technicalnote",
+      "title": {
+        "de": "Technische Anmerkung",
+        "en": "Technical Report"
+      }
+    },
+    "rights": [
+      {
+        "description": {
+          "en": "No commercial reproduction, distribution, display or performance rights in this work are provided."
+        },
+        "title": {
+          "en": "Other"
+        }
+      }
+    ],
+    "subjects": [
+      {
+        "subject": "Caltech-UCSD Birds 200 -- CUB-200 -- North American birds image dataset"
+      }
+    ],
+    "title": "The Caltech-UCSD Birds-200-2011 Dataset",
+    "version": "Published"
+  },
+  "parent": {
+    "access": {
+      "owned_by": {
+        "user": "13"
+      }
+    },
+    "communities": {
+      "default": "aedd135f-227e-4fdf-9476-5b3fd011bac6",
+      "entries": [
+        {
+          "access": {
+            "member_policy": "open",
+            "members_visibility": "public",
+            "record_submission_policy": "open",
+            "review_policy": "closed",
+            "visibility": "public"
+          },
+          "children": {
+            "allow": false
+          },
+          "created": "2023-08-18T22:58:03.731607+00:00",
+          "custom_fields": {},
+          "deletion_status": {
+            "is_deleted": false,
+            "status": "P"
+          },
+          "id": "aedd135f-227e-4fdf-9476-5b3fd011bac6",
+          "links": {},
+          "metadata": {
+            "description": "CaltechAUTHORS contains research publications by Caltech faculty and other Caltech researchers. Most items in CaltechAUTHORS are articles, but there are also books, book chapters, conference papers and more. The repository is updated continuously through library and campus efforts.",
+            "page": "<p>CaltechAUTHORS contains research publications by Caltech faculty and other Caltech researchers. Most items in CaltechAUTHORS are articles, but there are also books, book chapters, conference papers and more. The repository is updated continuously as departments and library staff add available and recently published documents.</p>",
+            "title": "CaltechAUTHORS"
+          },
+          "revision_id": 7,
+          "slug": "caltechauthors",
+          "updated": "2025-10-07T17:50:38.400491+00:00"
+        }
+      ],
+      "ids": [
+        "aedd135f-227e-4fdf-9476-5b3fd011bac6"
+      ]
+    },
+    "id": "24h68-cj693",
+    "pids": {}
+  },
+  "pids": {
+    "oai": {
+      "identifier": "oai:authors.library.caltech.edu:cvm3y-5hh21",
+      "provider": "oai"
+    }
+  },
+  "revision_id": 11,
+  "stats": {
+    "all_versions": {
+      "data_volume": 19314496470.0,
+      "downloads": 5721,
+      "unique_downloads": 5190,
+      "unique_views": 7862,
+      "views": 8307
+    },
+    "this_version": {
+      "data_volume": 19314496470.0,
+      "downloads": 5721,
+      "unique_downloads": 5190,
+      "unique_views": 7862,
+      "views": 8307
+    }
+  },
+  "status": "published",
+  "updated": "2025-01-29T22:38:55.162404+00:00",
+  "versions": {
+    "index": 1,
+    "is_latest": true
+  }
+}
