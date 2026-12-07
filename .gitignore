@@ -1,6 +1,6 @@
 # OS
 .DS_Store
-.cursorrules
+.cursor
 # Python
 .venv/
 __pycache__/
