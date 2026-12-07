@@ -1,8 +1,0 @@
----
-description: Always apply the minimal-code, productionize, and simple-english skills
-alwaysApply: true
----
-
-- Follow the `minimal-code` skill (~/.cursor/skills/minimal-code/SKILL.md) for all new code by default.
-- Follow the `productionize` skill (~/.agents/skills/productionize/SKILL.md) only when the user asks to finalize, harden, or productionize code. It conflicts with `minimal-code`, so it cannot apply at the same time.
-- Follow the `simple-english` skill (~/.agents/skills/simple-english/SKILL.md) for all prose: chat replies, docs, comments, and READMEs.
