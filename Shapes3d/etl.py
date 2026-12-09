@@ -31,6 +31,7 @@ COLOR_CONCEPTS = CONCEPTS[:30]
 SHAPE_SIZE_CONCEPTS = CONCEPTS[30:]
 
 _file = None  # lazily opened HDF5 handle
+_block = (None, None)  # (chunk_id, array) cache for the active HDF5 image chunk
 
 
 def _h5():
@@ -91,8 +92,16 @@ def task_labels(idx):
 
 
 def load_image(i):
-    """Return one 64x64x3 uint8 image by row index."""
-    return _h5()["images"][int(i)]
+    """Return one 64x64x3 uint8 image by row index, caching the active HDF5 chunk."""
+    global _block
+    ds = _h5()["images"]
+    step = ds.chunks[0] if ds.chunks else 15_000  # 3dshapes.h5 packs 15,000 images per gzip chunk
+    i = int(i)
+    chunk_id = i // step
+    if _block[0] != chunk_id:
+        start = chunk_id * step
+        _block = (chunk_id, ds[start:start + step])  # decompress the full chunk once instead of per row
+    return _block[1][i - chunk_id * step]
 
 
 if __name__ == "__main__":
