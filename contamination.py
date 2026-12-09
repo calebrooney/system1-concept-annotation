@@ -1,4 +1,4 @@
-"""Contamination check for the hosted Jev API on CUB, Derm7pt and CelebA.
+"""Contamination check for the hosted Jev API on CUB, Derm7pt, CelebA and Shapes3d.
 
 Three arms per dataset, all on the same sampled images:
   clean_image          pixels only
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from PIL import Image as PILImage, ImageDraw, ImageOps
+from PIL import Image as PILImage, ImageDraw, ImageFilter, ImageOps
 from typesafe_sdk import AsyncTypeSafeClient, Choice, Image, Noul
 
 ROOT = Path(__file__).parent
@@ -52,6 +52,17 @@ def spread(df, strata, n, seed=42):
 #   edit:     counterfactual edit name
 
 
+def cub_question(c):
+    """Noul question for a CUB attribute name such as 'has_bill_shape::dagger'."""
+    part, value = c.removeprefix("has_").split("::")
+    return Noul(instructions=f"Is the bird's {part.replace('_', ' ')} {value.replace('_', ' ')}? The bird is in `item`.")
+
+
+def celeba_question(c):
+    """Noul question for a CelebA attribute name such as 'Wearing_Hat'."""
+    return Noul(instructions=f"Does the person in `item` have this attribute: {c.replace('_', ' ')}?")
+
+
 def load_cub(n):
     """CUB-200-2011: 109 CBM concepts as Noul questions, color erased by grayscale."""
     etl = load_etl("CUB")
@@ -64,7 +75,7 @@ def load_cub(n):
     for c in truth.columns:
         part, value = c.removeprefix("has_").split("::")
         part = part.replace("_", " ")
-        questions[c] = Noul(instructions=f"Is the bird's {part} {value.replace('_', ' ')}? The bird is in `item`.")
+        questions[c] = cub_question(c)
         if part.endswith("color") and value not in ("black", "white", "grey"):
             erased.append(c)
         elif not part.endswith("color"):
@@ -73,27 +84,33 @@ def load_cub(n):
     return dict(items=items, truth=truth, questions=questions, erased=erased, control=control, edit="grayscale")
 
 
+DERM_QUESTIONS = {
+    "pigment_network": "Does the skin lesion in `item` show an atypical pigment network?",
+    "blue_whitish_veil": "Does the skin lesion in `item` show a blue-whitish veil?",
+    "vascular_structures": "Does the skin lesion in `item` show atypical vascular structures (dotted or linear irregular vessels)?",
+    "pigmentation": "Does the skin lesion in `item` show irregular pigmentation (diffuse or localized)?",
+    "streaks": "Does the skin lesion in `item` show irregular streaks?",
+    "dots_and_globules": "Does the skin lesion in `item` show irregular dots and globules?",
+    "regression_structures": "Does the skin lesion in `item` show regression structures (blue or white areas)?",
+}
+
+
 def load_derm(n):
-    """Derm7pt: 7 checklist concepts, blue color erased by grayscale."""
+    """Derm7pt: 7 binary Noul concepts (7-point clinical score > 0). Blur erases 4 fine structures, keeps 3 broad concepts."""
     etl = load_etl("Derm7pt")
     meta = etl.load_meta()
     test = meta.iloc[etl.load_splits()["test"]]
     test = spread(test, "diagnosis", n).set_index("case_num")
-    truth = test[list(etl.CONCEPTS)].copy()
-    truth["blue_whitish_veil"] = truth["blue_whitish_veil"] == "present"
-    questions = {}
-    for c, opts in etl.CONCEPTS.items():
-        text = f"Which {c.replace('_', ' ')} does the skin lesion in `item` show?"
-        if c == "blue_whitish_veil":
-            questions[c] = Noul(instructions="Does the skin lesion in `item` show a blue-whitish veil?")
-        else:
-            questions[c] = Choice(instructions=text, criteria={o: o for o in opts})
+    # Convert each checklist label to binary clinical presence (score > 0 in Derm7pt/etl.py).
+    truth = pd.DataFrame({c: test[c].map(m) > 0 for c, m in etl.CONCEPTS.items()}, index=test.index)
+    questions = {c: Noul(instructions=DERM_QUESTIONS[c]) for c in etl.CONCEPTS}
     items = [
         (i, etl.META_DIR.parent / "images" / r.derm, f"case_num {i}, file {r.derm}")
         for i, r in test.iterrows()
     ]
-    return dict(items=items, truth=truth, questions=questions, edit="grayscale",
-                erased=["blue_whitish_veil"], control=["pigment_network", "streaks", "dots_and_globules"])
+    return dict(items=items, truth=truth, questions=questions, edit="blur",
+                erased=["pigment_network", "streaks", "dots_and_globules", "vascular_structures"],
+                control=["blue_whitish_veil", "pigmentation", "regression_structures"])
 
 
 def load_celeba(n):
@@ -102,27 +119,57 @@ def load_celeba(n):
     df = etl.concepts_df()
     test = df[df.partition == "test"].sample(n=n, random_state=42)
     truth = test.drop(columns="partition").astype(bool)
-    questions = {
-        c: Noul(instructions=f"Does the person in `item` have this attribute: {c.replace('_', ' ')}?")
-        for c in truth.columns
-    }
+    questions = {c: celeba_question(c) for c in truth.columns}
     items = [(i, etl.HERE / "img_align_celeba" / i, i) for i in truth.index]
     erased = ["Smiling", "Mouth_Slightly_Open", "Mustache", "Goatee", "Wearing_Lipstick", "Double_Chin", "Big_Lips"]
     control = ["Eyeglasses", "Wearing_Hat", "Bangs", "Bald", "Arched_Eyebrows", "Black_Hair", "Blond_Hair"]
     return dict(items=items, truth=truth, questions=questions, erased=erased, control=control, edit="lower_face_mask")
 
 
-DATASETS = {"CUB": load_cub, "Derm7pt": load_derm, "CelebA": load_celeba}
-ID_PREFIX = {"CUB": "CUB-200-2011", "Derm7pt": "Derm7pt", "CelebA": "CelebA"}
+def shapes_question(etl, c):
+    """Build the Noul question for one Shapes3d concept name (e.g. 'red floor', 'big object')."""
+    for part in ("floor", "wall"):
+        if c.endswith(f" {part}"):
+            return Noul(instructions=f"Is the {part} in `item` {c.removesuffix(f' {part}')}?")
+    if c.endswith(" shaped object"):
+        shape = c.removesuffix(" shaped object")
+        shape = "pill (capsule)" if shape == "pill" else shape
+        return Noul(instructions=f"Is the object in `item` shaped like a {shape}?")
+    word = c.removesuffix(" object")
+    if word in etl.COLORS:
+        return Noul(instructions=f"Is the object in `item` {word}?")
+    return Noul(instructions=f"Is the object in `item` {word}? Judge its size relative to the room.")
+
+
+def load_shapes3d(n):
+    """Shapes3d: 42 binary Noul concepts; grayscale erases the 30 color concepts, keeps 12 size/shape concepts."""
+    etl = load_etl("Shapes3d")
+    idx = np.sort(np.random.default_rng(42).choice(etl.load_splits()["test"], n, replace=False))
+    truth = etl.concepts_df(idx)
+    questions = {c: shapes_question(etl, c) for c in truth.columns}
+    items = [(int(i), etl.load_image(i), f"index {i}") for i in idx]  # image array stands in for a path
+    return dict(items=items, truth=truth, questions=questions, edit="grayscale",
+                erased=etl.COLOR_CONCEPTS, control=etl.SHAPE_SIZE_CONCEPTS)
+
+
+DATASETS = {"CUB": load_cub, "Derm7pt": load_derm, "CelebA": load_celeba, "Shapes3d": load_shapes3d}
+ID_PREFIX = {"CUB": "CUB-200-2011", "Derm7pt": "Derm7pt", "CelebA": "CelebA", "Shapes3d": "Shapes3d"}
 
 
 # ------------------------------------------------------------- image prep
 def prepare_image(path, edit=None):
-    """Return Jev-ready JPEG bytes (280-1568 px per side), with an optional counterfactual edit."""
-    img = ImageOps.exif_transpose(PILImage.open(path)).convert("RGB")
+    """Return Jev-ready JPEG bytes (280-1568 px per side), with an optional counterfactual edit.
+
+    `path` is an image file path or a numpy image array (used by Shapes3d).
+    """
+    src = PILImage.fromarray(path) if isinstance(path, np.ndarray) else PILImage.open(path)
+    img = ImageOps.exif_transpose(src).convert("RGB")
     if edit == "grayscale":
         # Luminance copied to 3 channels: removes color, keeps shape.
         img = ImageOps.grayscale(img).convert("RGB")
+    elif edit == "blur":
+        # Narrow blur: removes fine texture (network, dots, streaks), keeps color and broad regions.
+        img = img.filter(ImageFilter.GaussianBlur(radius=5))
     elif edit == "lower_face_mask":
         # Gray box over mouth/chin region.
         w, h = img.size
@@ -135,6 +182,7 @@ def prepare_image(path, edit=None):
     if min(w, h) < 280:  # upscale small images (long side capped at 1568)
         s = min(280 / min(w, h), 1568 / max(w, h))
         img = img.resize((round(w * s), round(h * s)), PILImage.LANCZOS)
+        w, h = img.size
     if min(w, h) < 280:  # extreme aspect ratio: pad short side with gray
         canvas = PILImage.new("RGB", (max(w, 280), max(h, 280)), (128, 128, 128))
         canvas.paste(img, ((canvas.width - w) // 2, (canvas.height - h) // 2))
@@ -197,27 +245,29 @@ def load_env(path=ROOT / ".env"):
         os.environ.setdefault(k.strip(), v.strip().strip("'\""))
 
 
-async def run_all(n):
-    """Run every dataset and arm."""
+async def run_all(n, datasets, arms, overwrite):
+    """Load every dataset, but only run the chosen datasets and arms (optionally deleting old results)."""
     load_env()
     OUT.mkdir(parents=True, exist_ok=True)
     client = AsyncTypeSafeClient(model=MODEL, headers={"TypeSafe-Danger-Zone-Images": "true"})
     sem = asyncio.Semaphore(8)
     previews = {k: 0 for k in DATASETS}
     loaded = {}
-    for name, loader in DATASETS.items():
-        loaded[name] = loader(n)
-        for arm in ARMS:
+    for name in datasets:
+        loaded[name] = DATASETS[name](n)
+        for arm in arms:
+            if overwrite:
+                (OUT / f"{name}_{arm}.jsonl").unlink(missing_ok=True)
             await run_arm(client, sem, name, loaded[name], arm, previews)
     return loaded
 
 
 # ---------------------------------------------------------------- metrics
 def binary_stats(truth, pred):
-    """Accuracy, balanced accuracy and macro-F1 for one boolean concept."""
+    """Accuracy, balanced accuracy and macro-F1 for one concept (boolean or multi-class)."""
     acc = (truth == pred).mean()
     f1s, recalls = [], []
-    for cls in (True, False):
+    for cls in truth.unique():
         t, p = truth == cls, pred == cls
         if t.sum() == 0:
             continue
@@ -257,12 +307,11 @@ def summarize(name, data):
         return p
 
     def accs(ans, concepts):
-        """Mean accuracy / balanced accuracy / macro-F1 over concepts (balanced stats on Noul only)."""
+        """Mean accuracy / balanced accuracy / macro-F1 over concepts (Noul and Choice)."""
         p = pred_df(ans)
         t = truth.loc[p.index]
-        a = [(t[c] == p[c]).mean() for c in concepts]
-        b = [binary_stats(t[c], p[c]) for c in concepts if c in noul]
-        return np.mean(a), np.mean([x[1] for x in b]) if b else np.nan, np.mean([x[2] for x in b]) if b else np.nan
+        b = [binary_stats(t[c], p[c]) for c in concepts]
+        return np.mean([x[0] for x in b]), np.mean([x[1] for x in b]), np.mean([x[2] for x in b])
 
     allc = list(data["questions"])
     if res["clean_image"]:
@@ -283,11 +332,14 @@ def summarize(name, data):
         cf = res["counterfactual_image"][0]
         both = clean.index.intersection(cf.index)
         pc, pf, t = pred_df(clean.loc[both]), pred_df(cf.loc[both]), truth.loc[both]
-        er = [c for c in data["erased"] if c in noul]
+        er = data["erased"]
+        # "Present" = Noul true, or Choice label other than "absent".
+        pres = lambda df, c: df[c] if c in noul else df[c] != "absent"
         # Positive rate and recall on erased concepts, clean vs edited.
-        out["erased_pos_rate_drop"] = np.mean([pc[c].mean() - pf[c].mean() for c in er])
+        out["erased_pos_rate_drop"] = np.mean([pres(pc, c).mean() - pres(pf, c).mean() for c in er])
         out["erased_recall_drop"] = np.nanmean([
-            pc[c][t[c]].mean() - pf[c][t[c]].mean() if t[c].any() else np.nan for c in er])
+            pres(pc, c)[pres(t, c)].mean() - pres(pf, c)[pres(t, c)].mean() if pres(t, c).any() else np.nan
+            for c in er])
         ctl = data["control"]
         out["control_acc_drop"] = accs(clean.loc[both], ctl)[0] - accs(cf.loc[both], ctl)[0]
         out["control_bacc_drop"] = accs(clean.loc[both], ctl)[1] - accs(cf.loc[both], ctl)[1]
@@ -297,11 +349,15 @@ def summarize(name, data):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=250, help="images per dataset")
+    ap.add_argument("--dataset", nargs="+", choices=list(DATASETS), help="datasets to run (default all)")
+    ap.add_argument("--arm", nargs="+", choices=ARMS, help="arms to run (default all)")
+    ap.add_argument("--overwrite", action="store_true", help="delete old results for the chosen runs first")
     args = ap.parse_args()
     start = time.time()
-    loaded = asyncio.run(run_all(args.n))
+    loaded = asyncio.run(run_all(args.n, args.dataset or list(DATASETS), args.arm or ARMS, args.overwrite))
     summary = pd.DataFrame({name: summarize(name, d) for name, d in loaded.items()}).T
     pd.set_option("display.width", 250, "display.max_columns", None)
     print(summary.round(3).T)
-    summary.to_csv(OUT / "summary.csv")
+    if not args.dataset:  # only overwrite the full summary table when running all datasets
+        summary.to_csv(OUT / "summary.csv")
     print(f"elapsed {time.time() - start:.0f}s, total usd {summary.filter(like='_usd').sum().sum():.4f}")

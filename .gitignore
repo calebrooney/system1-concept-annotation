@@ -24,6 +24,7 @@ CelebA/img_align_celeba/
 CelebA/list_attr_celeba.txt
 CelebA/list_eval_partition.txt
 Derm7pt/release_v0/
+Shapes3d/*.h5
 
 # LaTeX build files
 *.aux
@@ -40,3 +41,4 @@ Derm7pt/release_v0/
 .cursorrules
 .cursor/rules/
 results/
+plans/
