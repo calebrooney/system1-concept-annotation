@@ -1,4 +1,4 @@
-"""One-time FullJev concept annotation of train/val images (CUB, CelebA, Shapes3d).
+"""One-time FullJev concept annotation of train/val images (CUB, CelebA, Shapes3d, DermaMNIST).
 
 Each image gets one Jev request with every concept as a Noul question. Raw
 probabilities are appended to results/annotations/{dataset}_{split}_fulljev.jsonl,
@@ -18,10 +18,15 @@ import contamination as C
 from typesafe_sdk import AsyncTypeSafeClient, Image
 
 OUT = C.ROOT / "results" / "annotations"
-SPLITS = {"CUB": ["train"], "CelebA": ["train", "val"], "Shapes3d": ["train", "val"]}
+SPLITS = {
+    "CUB": ["train"],
+    "CelebA": ["train", "val"],
+    "Shapes3d": ["train", "val"],
+    "DermaMNIST": ["train", "val"],
+}
 N_TRAIN, N_VAL = {"CelebA": 25_000, "Shapes3d": 48_000}, 1_000
 # Rough input tokens per image for the cost estimate (from clean_image contamination runs).
-TOKENS_PER_IMAGE = {"CUB": 3300, "CelebA": 1380, "Shapes3d": 1260}
+TOKENS_PER_IMAGE = {"CUB": 3300, "CelebA": 1380, "Shapes3d": 1260, "DermaMNIST": 950}
 
 
 def get_split(name, split):
@@ -52,13 +57,18 @@ def get_split(name, split):
         truth = rows.drop(columns=["partition", "Male"]).astype(bool)
         questions = {c: C.celeba_question(c) for c in truth.columns}
         source = lambda i: etl.HERE / "img_align_celeba" / i
-    else:
+    elif name == "Shapes3d":
         # Shapes3d: 48k train images and the first 1k of the 5k val images.
         idx = etl.load_splits()["train" if split == "train" else "val"]
         idx = idx[:N_TRAIN["Shapes3d"] if split == "train" else N_VAL]
         truth = etl.concepts_df(idx)
         questions = {c: C.shapes_question(etl, c) for c in truth.columns}
         source = etl.load_image
+    else:
+        # DermaMNIST (224x224): official 7,007 train and 1,003 val splits with 7 one-hot lesion concepts.
+        truth = etl.concepts_df(split)
+        questions = {c: C.dermamnist_question(c) for c in truth.columns}
+        source = lambda i: etl.load_image(split, i)
     return dict(ids=list(truth.index), source=source, questions=questions, truth=truth)
 
 

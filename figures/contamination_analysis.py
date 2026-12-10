@@ -2,6 +2,7 @@
 
 Usage (from project root): python figures/contamination_analysis.py
 """
+import argparse
 import sys
 from pathlib import Path
 
@@ -86,8 +87,9 @@ def metrics(D, g, i):
     m["h3_recall_drop"] = np.mean(rec) if rec else np.nan
     m["h3_posrate_drop"] = np.mean(pos) if pos else np.nan
     # H4: balanced accuracy drop on control concepts.
-    if g["control"]:
-        m["h4_bacc_drop"] = bf(D, "clean_image", g["control"], i)[0] - bf(D, "counterfactual_image", g["control"], i)[0]
+    # NaN when the dataset has no control concepts (DermaMNIST): H4 is then N/A.
+    m["h4_bacc_drop"] = (bf(D, "clean_image", g["control"], i)[0] - bf(D, "counterfactual_image", g["control"], i)[0]
+                         if g["control"] else np.nan)
     return m
 
 
@@ -113,7 +115,7 @@ def verdicts(gname, g, m, lo):
     v["H2"] = "PASS" if m["h2_gap"] >= (0.10 if "Derm" in gname else 0.15) else "FAIL"
     r, p = m["h3_recall_drop"], m["h3_posrate_drop"]
     v["H3"] = "N/A" if np.isnan(r) else "PASS" if min(r, p) >= 0.5 else "FLAG" if min(r, p) < 0.2 else "FAIL"
-    v["H4"] = "PASS" if m["h4_bacc_drop"] <= 0.05 else "FAIL"
+    v["H4"] = "N/A" if np.isnan(m["h4_bacc_drop"]) else "PASS" if m["h4_bacc_drop"] <= 0.05 else "FAIL"
     return v
 
 
@@ -153,10 +155,14 @@ def fig_grounding(R):
     ax = axes[1]
     bars = [("Erased: recall drop", "h3_recall_drop", "#C44E52"), ("Erased: pos. rate drop", "h3_posrate_drop", "#DD8452"),
             ("Control: bacc drop", "h4_bacc_drop", "#4C72B0")]
+    seen = set()  # one legend entry per bar series
     for j, n in enumerate(names):
         for k, (lab, key, col) in enumerate(bars):
-            ax.bar(j + (k - 1) * 0.27, R[n][0][key] * 100, 0.27, color=col, label=lab if j == 0 else None,
+            if np.isnan(R[n][0][key]):
+                continue  # no bar (for example H4 on DermaMNIST)
+            ax.bar(j + (k - 1) * 0.27, R[n][0][key] * 100, 0.27, color=col, label=None if lab in seen else lab,
                    yerr=np.array(err(R[n], key)) * 100, capsize=2)
+            seen.add(lab)
     for y, txt in [(50, "H3 pass 50%"), (20, "H3 flag 20%"), (5, "H4 limit 5")]:
         ax.axhline(y, color="black", linestyle=":" if y == 5 else "--", linewidth=0.8)
         ax.text(len(names) - 0.5, y + 1, txt, ha="right", fontsize=7)
@@ -171,55 +177,62 @@ def fig_grounding(R):
 
 
 def fig_per_concept(Ds):
-    """Per-concept balanced accuracy: CUB scatter, CelebA dumbbell, Derm7pt grouped bars."""
-    fig, axes = plt.subplots(1, 3, figsize=(17, 7), constrained_layout=True,
-                             gridspec_kw={"width_ratios": [1, 1, 1]})
+    """Per-concept balanced accuracy: CUB scatter, CelebA dumbbell, grouped bars for Derm7pt and DermaMNIST.
+
+    Only datasets present in Ds get a panel.
+    """
+    present = [n for n in ["CUB", "CelebA", "Derm7pt", "DermaMNIST"] if n in Ds]
+    fig, axes = plt.subplots(1, len(present), figsize=(5.7 * len(present), 7), constrained_layout=True, squeeze=False)
     pc = lambda D, a, c: col_stats(D["Tn"][c], D["Pn"][a][c])[0]
-    # Panel A: CUB clean vs counterfactual.
-    D, ax = Ds["CUB"], axes[0]
-    d = D["data"]
-    for label, col, sel in [("erased color", "#C44E52", d["erased"]), ("control (non-color)", "#4C72B0", d["control"]),
-                            ("achromatic color", "#999999", [c for c in D["concepts"] if c not in d["erased"] + d["control"]])]:
-        ax.scatter([pc(D, "clean_image", c) for c in sel], [pc(D, "counterfactual_image", c) for c in sel],
-                   s=18, color=col, alpha=0.8, label=f"{label} ({len(sel)})")
-    ax.plot([0.4, 1], [0.4, 1], "k--", linewidth=1)
-    ax.set(xlabel="clean_image balanced acc", ylabel="counterfactual (grayscale) balanced acc", title="CUB (112 concepts)")
-    ax.legend(frameon=False, fontsize=8, loc="upper left")
-    # Panel B: CelebA dumbbell sorted by clean bacc.
-    D, ax = Ds["CelebA"], axes[1]
-    d = D["data"]
-    cl = pd.Series({c: pc(D, "clean_image", c) for c in D["concepts"]}).sort_values()
-    for y, c in enumerate(cl.index):
-        cf = pc(D, "counterfactual_image", c)
-        ax.plot([cl[c], cf], [y, y], color="#bbbbbb", zorder=1)
-        ax.scatter(cl[c], y, color="#4C72B0", s=14, zorder=2, label="clean" if y == 0 else None)
-        ax.scatter(cf, y, color="#C44E52", s=14, zorder=2, label="lower-face mask" if y == 0 else None)
-    ax.set_yticks(range(len(cl)))
-    ax.set_yticklabels([c.replace("_", " ") for c in cl.index], fontsize=7)
-    for t, c in zip(ax.get_yticklabels(), cl.index):
-        t.set_color("#C44E52" if c in d["erased"] else "#4C72B0" if c in d["control"] else "black")
-    ax.axvline(0.5, color="black", linestyle="--", linewidth=1)
-    ax.set(xlabel="Balanced accuracy", title="CelebA (red label = erased, blue = control)")
-    ax.legend(frameon=False, fontsize=8, loc="lower right")
-    # Panel C: Derm7pt three arms per concept.
-    D, ax = Ds["Derm7pt"], axes[2]
-    d = D["data"]
-    for k, (a, col) in enumerate([("clean_image", "#4C72B0"), ("id_only", "#999999"), ("counterfactual_image", "#C44E52")]):
-        ax.barh(np.arange(7) + (k - 1) * 0.27, [pc(D, a, c) for c in D["concepts"]], 0.27, color=col, label=a)
-    ax.set_yticks(range(7))
-    ax.set_yticklabels([c.replace("_", " ") + (" (erased)" if c in d["erased"] else " (control)" if c in d["control"] else "")
-                        for c in D["concepts"]], fontsize=8)
-    ax.axvline(0.5, color="black", linestyle="--", linewidth=1)
-    ax.set(xlabel="Balanced accuracy", title="Derm7pt (7 concepts)")
-    ax.legend(frameon=False, fontsize=8, loc="upper right")
+    for name, ax in zip(present, axes[0]):
+        D = Ds[name]
+        d = D["data"]
+        if name == "CUB":
+            # CUB: clean vs counterfactual scatter.
+            for label, col, sel in [("erased color", "#C44E52", d["erased"]), ("control (non-color)", "#4C72B0", d["control"]),
+                                    ("achromatic color", "#999999", [c for c in D["concepts"] if c not in d["erased"] + d["control"]])]:
+                ax.scatter([pc(D, "clean_image", c) for c in sel], [pc(D, "counterfactual_image", c) for c in sel],
+                           s=18, color=col, alpha=0.8, label=f"{label} ({len(sel)})")
+            ax.plot([0.4, 1], [0.4, 1], "k--", linewidth=1)
+            ax.set(xlabel="clean_image balanced acc", ylabel="counterfactual (grayscale) balanced acc", title="CUB (112 concepts)")
+            ax.legend(frameon=False, fontsize=8, loc="upper left")
+        elif name == "CelebA":
+            # CelebA: dumbbell sorted by clean bacc.
+            cl = pd.Series({c: pc(D, "clean_image", c) for c in D["concepts"]}).sort_values()
+            for y, c in enumerate(cl.index):
+                cf = pc(D, "counterfactual_image", c)
+                ax.plot([cl[c], cf], [y, y], color="#bbbbbb", zorder=1)
+                ax.scatter(cl[c], y, color="#4C72B0", s=14, zorder=2, label="clean" if y == 0 else None)
+                ax.scatter(cf, y, color="#C44E52", s=14, zorder=2, label="lower-face mask" if y == 0 else None)
+            ax.set_yticks(range(len(cl)))
+            ax.set_yticklabels([c.replace("_", " ") for c in cl.index], fontsize=7)
+            for t, c in zip(ax.get_yticklabels(), cl.index):
+                t.set_color("#C44E52" if c in d["erased"] else "#4C72B0" if c in d["control"] else "black")
+            ax.axvline(0.5, color="black", linestyle="--", linewidth=1)
+            ax.set(xlabel="Balanced accuracy", title="CelebA (red label = erased, blue = control)")
+            ax.legend(frameon=False, fontsize=8, loc="lower right")
+        else:
+            # Derm7pt / DermaMNIST: three arms per concept.
+            n_c = len(D["concepts"])
+            for k, (a, col) in enumerate([("clean_image", "#4C72B0"), ("id_only", "#999999"), ("counterfactual_image", "#C44E52")]):
+                ax.barh(np.arange(n_c) + (k - 1) * 0.27, [pc(D, a, c) for c in D["concepts"]], 0.27, color=col, label=a)
+            ax.set_yticks(range(n_c))
+            ax.set_yticklabels([c.replace("_", " ") + (" (erased)" if c in d["erased"] and d["control"] else " (control)" if c in d["control"] else "")
+                                for c in D["concepts"]], fontsize=8)
+            ax.axvline(0.5, color="black", linestyle="--", linewidth=1)
+            ax.set(xlabel="Balanced accuracy", title=f"{name} ({n_c} concepts)")
+            ax.legend(frameon=False, fontsize=8, loc="upper right")
     save(fig, "per_concept_breakdown")
 
 
 # ------------------------------------------------------------------ main
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--exclude", nargs="*", default=[], choices=list(C.DATASETS), help="datasets to leave out of results")
+    args = ap.parse_args()
     rng = np.random.default_rng(42)
-    # Only analyze datasets whose three arms have all been run.
-    Ds = {n: load(n) for n in C.DATASETS if all((C.OUT / f"{n}_{a}.jsonl").exists() for a in ARMS)}
+    # Only analyze datasets whose three arms have all been run and that are not excluded.
+    Ds = {n: load(n) for n in C.DATASETS if n not in args.exclude and all((C.OUT / f"{n}_{a}.jsonl").exists() for a in ARMS)}
     R, rows = {}, []
     for n, D in Ds.items():
         for gname, g in groups(n, D).items():

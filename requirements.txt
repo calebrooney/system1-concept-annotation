@@ -1,3 +1,9 @@
 pandas
 matplotlib
 h5py
+torch
+torchvision
+scikit-learn
+scipy
+tqdm
+pytorchcv

@@ -147,21 +147,44 @@ def load_shapes3d(n):
     idx = np.sort(np.random.default_rng(42).choice(etl.load_splits()["test"], n, replace=False))
     truth = etl.concepts_df(idx)
     questions = {c: shapes_question(etl, c) for c in truth.columns}
-    items = [(int(i), etl.load_image(i), f"index {i}") for i in idx]  # image array stands in for a path
+    # Lazy loader keeps analysis and id_only runs from decompressing HDF5 chunks.
+    items = [(int(i), (lambda i=i: etl.load_image(i)), f"index {i}") for i in idx]
     return dict(items=items, truth=truth, questions=questions, edit="grayscale",
                 erased=etl.COLOR_CONCEPTS, control=etl.SHAPE_SIZE_CONCEPTS)
 
 
-DATASETS = {"CUB": load_cub, "Derm7pt": load_derm, "CelebA": load_celeba, "Shapes3d": load_shapes3d}
-ID_PREFIX = {"CUB": "CUB-200-2011", "Derm7pt": "Derm7pt", "CelebA": "CelebA", "Shapes3d": "Shapes3d"}
+def dermamnist_question(c):
+    """Noul question for one DermaMNIST lesion type (shared with annotate.py)."""
+    return Noul(instructions=f"Does the dermatoscopic skin lesion in `item` show {c}?")
+
+
+def load_dermamnist(n):
+    """DermaMNIST test split: 7 exclusive lesion types. A center mask erases all 7, so there are no controls (H4 = N/A)."""
+    etl = load_etl("DermaMNIST")
+    labels = pd.DataFrame({"_cls": etl.load_labels("test")})
+    idx = np.sort(spread(labels, "_cls", n).index.values)  # balanced across the 7 classes
+    truth = etl.concepts_df("test").loc[idx]
+    questions = {c: dermamnist_question(c) for c in truth.columns}
+    # Lazy loader keeps analysis and id_only runs from decompressing the NPZ image array.
+    items = [(int(i), (lambda i=i: etl.load_image("test", i)), f"test index {i}") for i in idx]
+    return dict(items=items, truth=truth, questions=questions, edit="center_mask",
+                erased=list(truth.columns), control=[])
+
+
+DATASETS = {"CUB": load_cub, "Derm7pt": load_derm, "DermaMNIST": load_dermamnist,
+            "CelebA": load_celeba, "Shapes3d": load_shapes3d}
+ID_PREFIX = {"CUB": "CUB-200-2011", "Derm7pt": "Derm7pt", "DermaMNIST": "DermaMNIST",
+             "CelebA": "CelebA", "Shapes3d": "Shapes3d"}
 
 
 # ------------------------------------------------------------- image prep
 def prepare_image(path, edit=None):
     """Return Jev-ready JPEG bytes (280-1568 px per side), with an optional counterfactual edit.
 
-    `path` is an image file path or a numpy image array (used by Shapes3d).
+    `path` is an image file path, a numpy image array, or a zero-arg loader returning one.
     """
+    if callable(path):
+        path = path()
     src = PILImage.fromarray(path) if isinstance(path, np.ndarray) else PILImage.open(path)
     img = ImageOps.exif_transpose(src).convert("RGB")
     if edit == "grayscale":
@@ -170,6 +193,10 @@ def prepare_image(path, edit=None):
     elif edit == "blur":
         # Narrow blur: removes fine texture (network, dots, streaks), keeps color and broad regions.
         img = img.filter(ImageFilter.GaussianBlur(radius=5))
+    elif edit == "center_mask":
+        # Gray box over the central lesion, leaves the surrounding skin visible.
+        w, h = img.size
+        ImageDraw.Draw(img).rectangle([0.2 * w, 0.2 * h, 0.8 * w, 0.8 * h], fill=(128, 128, 128))
     elif edit == "lower_face_mask":
         # Gray box over mouth/chin region.
         w, h = img.size
@@ -341,8 +368,9 @@ def summarize(name, data):
             pres(pc, c)[pres(t, c)].mean() - pres(pf, c)[pres(t, c)].mean() if pres(t, c).any() else np.nan
             for c in er])
         ctl = data["control"]
-        out["control_acc_drop"] = accs(clean.loc[both], ctl)[0] - accs(cf.loc[both], ctl)[0]
-        out["control_bacc_drop"] = accs(clean.loc[both], ctl)[1] - accs(cf.loc[both], ctl)[1]
+        if ctl:  # some datasets (DermaMNIST) have no control concepts
+            out["control_acc_drop"] = accs(clean.loc[both], ctl)[0] - accs(cf.loc[both], ctl)[0]
+            out["control_bacc_drop"] = accs(clean.loc[both], ctl)[1] - accs(cf.loc[both], ctl)[1]
     return out
 
 

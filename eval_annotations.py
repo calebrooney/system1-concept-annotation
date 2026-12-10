@@ -1,9 +1,11 @@
 """Evaluate cached FullJev annotations (Debole et al. 2026, Section 4.1, Table 2).
 
 Reads results/annotations/{dataset}_{split}_fulljev.jsonl (made by annotate.py) and writes:
-  results/annotations/table2_fulljev.csv       MPr / MRc per dataset (plus published VLM rows) and cost
+  results/annotations/table2_fulljev.csv       Table 2 metrics only (MPr and MRc) for VLMs and FullJev
+  results/annotations/jev_metrics.csv          FullJev-only metrics (F1, AUC, Brier, tokens, cost)
   results/annotations/per_concept_fulljev.csv  per-concept precision, recall, F1, AUC, Brier
   results/annotations/reliability_fulljev.csv  reliability and accuracy-vs-coverage curves
+  figures/table2_fulljev.{png,pdf}             Table 2 recreation figure (MPr and MRc with std)
   figures/fulljev_calibration.{png,pdf}        calibration and confidence diagnostics
 
 Usage: python eval_annotations.py
@@ -73,6 +75,20 @@ def concept_stats(score, pred, t):
     return np.mean(precs), np.mean(recs), np.mean(f1s), auc(score, t), ((score - t) ** 2).mean()
 
 
+def shapes3d_group_stats(pred, T):
+    """Compute Shapes3d Table 2 metrics as in debryu/CQA: positive-class P and R per group, then across 5 groups."""
+    grp_p, grp_r = [], []
+    for a, b in SHAPES_GROUPS:
+        ps, rs = [], []
+        for j in range(a, b):
+            tp = (T[:, j] & pred[:, j]).sum()
+            ps.append(tp / pred[:, j].sum() if pred[:, j].sum() else 0.0)
+            rs.append(tp / T[:, j].sum() if T[:, j].sum() else 0.0)
+        grp_p.append(np.mean(ps))
+        grp_r.append(np.mean(rs))
+    return np.mean(grp_p), np.std(grp_p), np.mean(grp_r), np.std(grp_r)
+
+
 def evaluate(name, split, probs, truth, tokens, grouped=False):
     """Per-concept table and one summary row (Table 2 metrics plus cost)."""
     P, T = probs.values, truth.values.astype(bool)
@@ -80,12 +96,17 @@ def evaluate(name, split, probs, truth, tokens, grouped=False):
     rows = [concept_stats(P[:, j], pred[:, j], T[:, j]) for j in range(P.shape[1])]
     per = pd.DataFrame(rows, index=probs.columns, columns=["precision", "recall", "f1", "auc", "brier"])
     per["prevalence"] = T.mean(axis=0)
+    # Match debryu/CQA Table 2 scoring: 5-group positive-class average for Shapes3d, 2-class macro for CelebA/CUB.
+    if name == "Shapes3d":
+        mpr, mpr_std, mrc, mrc_std = shapes3d_group_stats(pred, T)
+    else:
+        mpr, mpr_std = per.precision.mean(), per.precision.std(ddof=0)
+        mrc, mrc_std = per.recall.mean(), per.recall.std(ddof=0)
     usd = tokens * C.PRICE
     summary = {
         "dataset": name, "split": split, "method": "FullJev (group argmax)" if grouped else "FullJev",
         "n_images": len(P), "n_concepts": P.shape[1],
-        "MPr": per.precision.mean(), "MPr_std": per.precision.std(),
-        "MRc": per.recall.mean(), "MRc_std": per.recall.std(),
+        "MPr": mpr, "MPr_std": mpr_std, "MRc": mrc, "MRc_std": mrc_std,
         "macro_f1": per.f1.mean(), "auc": per.auc.mean(), "brier": per.brier.mean(),
         "tokens": tokens, "usd": usd, "usd_per_1k_images": 1000 * usd / len(P),
     }
@@ -129,6 +150,60 @@ def plot(runs, curve_data):
     plt.close(fig)
 
 
+def plot_table2(table2):
+    """Plot Table 2 (MPr and MRc with std) across datasets for published VLMs and FullJev."""
+    datasets = list(PUBLISHED)
+    max_rows = max((table2.dataset == d).sum() for d in datasets)
+    fig, axes = plt.subplots(1, len(datasets), figsize=(15.5, 4.6), constrained_layout=True)
+    h = 0.34
+    err_kw = dict(ecolor="#333333", elinewidth=1.0, capsize=2.5)
+    for idx, (ax, d) in enumerate(zip(axes, datasets)):
+        sub = table2[table2.dataset == d].reset_index(drop=True)
+        y = np.arange(len(sub))
+        # Shade FullJev rows and draw a divider below the published VLM baselines.
+        jev_rows = [i for i, m in enumerate(sub.method) if m.startswith("FullJev")]
+        if jev_rows:
+            ax.axhspan(min(jev_rows) - 0.48, max(jev_rows) + 0.48, color="#EEF3FA", zorder=0)
+            ax.axhline(min(jev_rows) - 0.5, color="#888888", linestyle="--", linewidth=0.9, zorder=1)
+        ax.barh(y - h / 2, sub.MPr, h, xerr=sub.MPr_std, color="#4C72B0",
+                error_kw=err_kw, label="MPr (macro precision)" if idx == 0 else None, zorder=2)
+        ax.barh(y + h / 2, sub.MRc, h, xerr=sub.MRc_std, color="#DD8452",
+                error_kw=err_kw, label="MRc (macro recall)" if idx == 0 else None, zorder=2)
+        # Print exact Table 2 values in a neat column to the right of the bars.
+        for i, r in sub.iterrows():
+            ax.text(1.07, i - h / 2, f"{r.MPr:.2f} ± {r.MPr_std:.2f}",
+                    va="center", ha="left", fontsize=8.5, color="#2B4C7E")
+            ax.text(1.07, i + h / 2, f"{r.MRc:.2f} ± {r.MRc_std:.2f}",
+                    va="center", ha="left", fontsize=8.5, color="#A85422")
+        ax.set_yticks(y)
+        ax.set_yticklabels([m.replace(" (group argmax)", "\n(group argmax)") for m in sub.method], fontsize=9.5)
+        for tick, m in zip(ax.get_yticklabels(), sub.method):
+            if m.startswith("FullJev"):
+                tick.set_fontweight("bold")
+        ax.set_ylim(max_rows - 0.5, -0.5)
+        ax.set_xlim(0, 1.50)
+        ax.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0])
+        ax.axvline(1.0, color="#CCCCCC", linewidth=0.8, zorder=1)
+        ax.grid(axis="x", color="#EEEEEE", linewidth=0.8, zorder=0)
+        ax.set_axisbelow(True)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.spines["bottom"].set_bounds(0, 1.0)
+        ax.set_title(d, fontsize=11, fontweight="bold", pad=8)
+        unit = "5 concept groups" if d == "Shapes3d" else "concepts"
+        ax.set_xlabel(f"Score (mean ± std across {unit})", fontsize=9)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=2, frameon=False, fontsize=9.5, bbox_to_anchor=(0.5, 1.07))
+    fig.suptitle("Table 2 recreation: concept annotation quality (Debole et al. 2026 vs FullJev)",
+                 fontsize=12, fontweight="bold", y=1.14)
+    note = ("Metrics match debryu/CQA: Shapes3d uses 5-group positive-class macro avg; CelebA and CUB use per-concept "
+            "2-class macro avg. FullJev CUB evaluates all 5,994 official train images (paper uses 4,796 from Koh et al.).")
+    fig.text(0.5, -0.04, note, ha="center", va="top", fontsize=8, color="#555555")
+    fig.savefig(FIG_DIR / "table2_fulljev.pdf", bbox_inches="tight")
+    fig.savefig(FIG_DIR / "table2_fulljev.png", dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     summaries, per_rows, curve_rows = [], [], []
     per_train, curve_data = {}, {}
@@ -151,18 +226,39 @@ if __name__ == "__main__":
                 per_train[name], curve_data[name] = base_per, (rel, cov)
     if not summaries:
         raise SystemExit("No cached annotations found. Run annotate.py first.")
-    # Add the published VLM rows so Table 2 can be read side by side.
-    table = pd.DataFrame(summaries)
-    pub = [dict(dataset=d, split="published", method=m, MPr=v[0], MPr_std=v[1], MRc=v[2], MRc_std=v[3])
-           for d, rows in PUBLISHED.items() for m, v in rows.items()]
-    table = pd.concat([table, pd.DataFrame(pub)], ignore_index=True).sort_values(["dataset", "split"], kind="stable")
+    # Split outputs into Table 2 metrics only (for VLMs + FullJev) and FullJev-specific metrics.
+    all_jev = pd.DataFrame(summaries)
+    t2_rows = []
+    for d, vlm_rows in PUBLISHED.items():
+        for m, v in vlm_rows.items():
+            t2_rows.append(dict(dataset=d, method=m, MPr=v[0], MPr_std=v[1], MRc=v[2], MRc_std=v[3]))
+        sub = all_jev[all_jev.dataset == d]
+        pick = sub[sub.split == "train"] if (sub.split == "train").any() else sub
+        for _, r in pick.iterrows():
+            t2_rows.append(dict(dataset=d, method=r.method, MPr=r.MPr, MPr_std=r.MPr_std, MRc=r.MRc, MRc_std=r.MRc_std))
+    table2 = pd.DataFrame(t2_rows)
+    jev_cols = ["dataset", "split", "method", "n_images", "n_concepts",
+                "macro_f1", "auc", "brier", "tokens", "usd", "usd_per_1k_images"]
+    jev_table = all_jev[jev_cols].sort_values(["dataset", "split", "method"], kind="stable")
     OUT.mkdir(parents=True, exist_ok=True)
-    table.to_csv(OUT / "table2_fulljev.csv", index=False)
+    table2.to_csv(OUT / "table2_fulljev.csv", index=False)
+    jev_table.to_csv(OUT / "jev_metrics.csv", index=False)
     pd.concat(per_rows).to_csv(OUT / "per_concept_fulljev.csv", index=False)
     pd.concat(curve_rows).to_csv(OUT / "reliability_fulljev.csv", index=False)
+    plot_table2(table2)
     plot(per_train, curve_data)
+    # Print Table 2 and FullJev-specific metrics as two separate, readable tables.
     pd.set_option("display.width", 220, "display.max_columns", None)
-    print(table.round(3).to_string(index=False))
+    t2_show = pd.DataFrame({
+        "dataset": table2.dataset,
+        "method": table2.method,
+        "MPr": [f"{m:.2f} ± {s:.2f}" for m, s in zip(table2.MPr, table2.MPr_std)],
+        "MRc": [f"{m:.2f} ± {s:.2f}" for m, s in zip(table2.MRc, table2.MRc_std)],
+    })
+    print("Table 2 recreation (MPr and MRc)")
+    print(t2_show.to_string(index=False))
+    print("\nFullJev-specific metrics")
+    print(jev_table.round(3).to_string(index=False))
     for name, per in per_train.items():  # five weakest concepts per dataset
         print(f"\n{name}: weakest concepts by macro recall")
         print(per.sort_values("recall").head(5)[["recall", "precision", "prevalence"]].round(3))

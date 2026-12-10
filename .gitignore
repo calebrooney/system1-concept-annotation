@@ -25,6 +25,7 @@ CelebA/list_attr_celeba.txt
 CelebA/list_eval_partition.txt
 Derm7pt/release_v0/
 Shapes3d/*.h5
+DermaMNIST/*.npz
 
 # LaTeX build files
 *.aux

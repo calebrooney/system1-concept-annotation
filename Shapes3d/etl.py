@@ -101,7 +101,7 @@ def load_image(i):
     if _block[0] != chunk_id:
         start = chunk_id * step
         _block = (chunk_id, ds[start:start + step])  # decompress the full chunk once instead of per row
-    return _block[1][i - chunk_id * step]
+    return _block[1][i - chunk_id * step].copy()  # copy 12 KB image so callers do not pin the 184 MB chunk
 
 
 if __name__ == "__main__":
