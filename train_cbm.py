@@ -1,12 +1,16 @@
-"""Train a sequential ResNet18 Jev-CBM (Debole et al. 2026, CBM@ baseline) on cached FullJev concept labels.
+"""Train sequential CBMs on cached FullJev concept labels.
 
-Stage 1 trains the image -> concept head on FullJev labels (train/val only, never the test split).
-Stage 2 freezes it and fits a linear task head on the concept logits using true task labels.
-Test concepts and task labels are ground truth and are only used to save predictions.
+--backbone clip: frozen CLIP embeddings + linear concept head (jevh/train_cbl.py)
+  -> results/cbm/{dataset}_{mode}_clip_seed{seed}/
+--backbone resnet: ResNet18 with group-structured concept loss (soft/hard/gt/jevh_*)
+  -> results/cbm/{dataset}_{mode}_grp_seed{seed}/  (old non-_grp_ dirs left intact)
+--backbone clipft: CLIP ViT-L/14 last-block fine-tune (jevh/train_clipft.py)
+  -> results/cbm/{dataset}_{mode}_clipft_seed{seed}/
 
-Usage (outputs go to results/cbm/{dataset}_{targets}_seed{seed}/):
-  python train_cbm.py --dataset DermaMNIST --targets soft --seed 132
-  --targets soft = Jev probabilities, hard = thresholded Jev labels, gt = ground-truth concepts (sanity check)
+Usage:
+  python -m jevh.embed_clip --dataset all --split all
+  python train_cbm.py --dataset all --targets soft jevh_no_calib --backbone resnet --batch-size 256
+  python train_cbm.py --dataset all --targets soft --backbone clipft --batch-size 64
 """
 import argparse
 import json
@@ -22,12 +26,20 @@ from PIL import Image
 
 import annotate as A
 import contamination as C
+from jevh.loss import group_concept_loss
+from jevh.matrix import JEVH_METHODS, build_targets
 
 OUT = C.ROOT / "results" / "cbm"
+TARGET_CHOICES = ["soft", "hard", "gt", *JEVH_METHODS]
 # Mutually exclusive concept groups (start, end) used to harden Jev probabilities by argmax.
 GROUPS = {"Shapes3d": [(0, 10), (10, 20), (20, 30), (30, 38), (38, 42)], "DermaMNIST": [(0, 7)]}
 MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
 STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+
+
+def resnet_dir(name, mode, seed):
+    """ResNet group-loss run directory (keeps legacy {mode}_seed dirs untouched)."""
+    return OUT / f"{name}_{mode}_grp_seed{seed}"
 
 
 def load_jev(name, split, columns, ids):
@@ -95,24 +107,26 @@ class Images(torch.utils.data.Dataset):
     """Uint8 CHW images. Array sources are preloaded; file sources are decoded and resized to 224 in workers."""
 
     def __init__(self, ids, source, preload):
-        self.ids, self.source = ids, source
+        # Resolve arrays or file paths up front so worker processes do not pickle source lambdas.
         self.arr = np.stack([source(i) for i in ids]) if preload else None
+        self.paths = None if preload else [str(source(i)) for i in ids]
 
     def __len__(self):
-        return len(self.ids)
+        return len(self.arr) if self.arr is not None else len(self.paths)
 
     def __getitem__(self, k):
         if self.arr is not None:
             return torch.from_numpy(self.arr[k]).permute(2, 0, 1), k
-        img = Image.open(self.source(self.ids[k])).convert("RGB").resize((224, 224), Image.BILINEAR)
+        img = Image.open(self.paths[k]).convert("RGB").resize((224, 224), Image.BILINEAR)
         return torch.from_numpy(np.asarray(img).copy()).permute(2, 0, 1), k
 
 
-def make_loader(data, name, shuffle, batch_size):
-    """DataLoader yielding (uint8 images, row index). Workers only for file-based datasets."""
-    ds = Images(data["ids"], data["source"], preload=name in ("Shapes3d", "DermaMNIST"))
+def make_loader(ds, shuffle, batch_size, persist=False):
+    """DataLoader yielding (uint8 images, row index). Keeps workers alive across epochs when requested."""
     workers = 0 if ds.arr is not None else 4
-    return torch.utils.data.DataLoader(ds, batch_size=batch_size, shuffle=shuffle, num_workers=workers)
+    return torch.utils.data.DataLoader(
+        ds, batch_size=batch_size, shuffle=shuffle, num_workers=workers, persistent_workers=persist and workers > 0
+    )
 
 
 def prep(x, device, train, jitter):
@@ -151,55 +165,78 @@ def build_model(name, k):
 
 
 @torch.no_grad()
-def concept_logits(model, data, name, device, batch_size):
+def concept_logits(model, loader, n, k_dim, device):
     """Concept logits for every row of a split, in row order."""
     model.eval()
-    out = torch.zeros(len(data["ids"]), data["gt"].shape[1])
-    for x, k in make_loader(data, name, False, batch_size):
+    out = torch.zeros(n, k_dim)
+    for x, k in loader:
         out[k] = model(prep(x, device, False, False)).cpu()
     return out
 
 
-def concept_targets(data, mode, name):
-    """Float concept supervision for stage 1 from soft, hard or ground-truth labels."""
+def concept_targets(data, mode, name, budget_images=340, expert_mass=0.5, min_expert=20, seed=0):
+    """Float concept supervision (and optional per-cell weights + info) for stage 1."""
+    if mode in JEVH_METHODS:
+        t, w, info = build_targets(
+            data["jev"], data["gt"], mode,
+            budget_images=budget_images, expert_mass=expert_mass, min_expert=min_expert, seed=seed,
+        )
+        return torch.tensor(t), torch.tensor(w), info
     if mode == "gt":
-        return torch.tensor(data["gt"]).float()
+        return torch.tensor(data["gt"]).float(), None, {}
     p = data["jev"]
     if mode == "soft":
-        return torch.tensor(p).float()
+        return torch.tensor(p).float(), None, {}
     hard = p >= 0.5
     for a, b in GROUPS.get(name, []):  # exclusive groups: only the most likely value is present
         hard[:, a:b] = False
         hard[np.arange(len(p)), a + p[:, a:b].argmax(axis=1)] = True
-    return torch.tensor(hard).float()
+    return torch.tensor(hard).float(), None, {}
 
 
-def train_stage1(model, name, train, val, mode, device, a):
-    """Fit the concept head with BCE; keep the weights with the lowest validation loss."""
-    ytr, yva = concept_targets(train, mode, name), concept_targets(val, mode, name)
-    opt = torch.optim.Adam([p for p in model.parameters() if p.requires_grad], lr=1e-4)
-    best, best_state, wait, log = 1e9, None, 0, []
+def train_stage1(model, name, train, val, train_loader, val_loader, mode, device, a):
+    """Fit concepts with group softmax CE + BCE; stop after patience without min_delta gain."""
+    # Val always uses plain soft/hard/gt (no expert edits on val). Train may use JevH weights.
+    ytr, wtr, info = concept_targets(
+        train, mode, name,
+        budget_images=a.budget_images, expert_mass=a.expert_mass, min_expert=a.min_expert, seed=a._run_seed,
+    )
+    val_mode = "soft" if mode in JEVH_METHODS else mode
+    yva, _, _ = concept_targets(val, val_mode, name)
+    if info:
+        print(f"jevh matrix: {info}", flush=True)
+    k_dim = train["gt"].shape[1]
+    groups = GROUPS.get(name, [])
+    opt = torch.optim.Adam([p for p in model.parameters() if p.requires_grad], lr=a.lr)
+    best_ckpt, best_stop, best_state, wait, log = 1e9, 1e9, None, 0, []
     for e in range(a.epochs):
+        t0 = time.time()
         model.train()
         tl = []
-        for x, k in make_loader(train, name, True, a.batch_size):
-            loss = F.binary_cross_entropy_with_logits(model(prep(x, device, True, name != "Shapes3d")), ytr[k].to(device))
+        for x, k in train_loader:
+            pred = model(prep(x, device, True, name != "Shapes3d"))
+            yt = ytr[k].to(device)
+            w = None if wtr is None else wtr[k].to(device)
+            loss = group_concept_loss(pred, yt, weights=w, groups=groups)
             opt.zero_grad()
             loss.backward()
             opt.step()
             tl.append(loss.item())
-        vl = F.binary_cross_entropy_with_logits(concept_logits(model, val, name, device, a.batch_size), yva).item()
-        log.append(dict(epoch=e, train_loss=float(np.mean(tl)), val_loss=vl))
+        zva = concept_logits(model, val_loader, len(val["ids"]), k_dim, device).to(device)
+        vl = group_concept_loss(zva, yva.to(device), groups=groups).item()
+        log.append(dict(epoch=e, train_loss=float(np.mean(tl)), val_loss=vl, seconds=round(time.time() - t0, 1)))
         print(log[-1], flush=True)
-        if vl < best:
-            best, wait = vl, 0
+        if vl < best_ckpt:
+            best_ckpt = vl
             best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+        if vl < best_stop - a.min_delta:
+            best_stop, wait = vl, 0
         else:
             wait += 1
             if wait >= a.patience:
                 break
     model.load_state_dict(best_state)
-    return log
+    return log, info
 
 
 def train_stage2(xtr, ytr, xva, yva, n_classes, device):
@@ -229,46 +266,111 @@ def train_stage2(xtr, ytr, xva, yva, n_classes, device):
     return head
 
 
-def run(a):
-    """Train both stages for one (dataset, targets, seed) and save test predictions."""
-    d = OUT / f"{a.dataset}_{a.targets}_seed{a.seed}"
-    if (d / "test_preds.npz").exists() and not a.force:
-        print(f"skip {d.name}, done")
+def run_dataset(name, a, device):
+    """Load one dataset and its DataLoaders once, then run all pending (targets, seed) pairs."""
+    pairs = [(m, s) for m in a.targets for s in a.seed]
+    pending = [(m, s) for m, s in pairs if a.force or not (resnet_dir(name, m, s) / "test_preds.npz").exists()]
+    for m, s in pairs:
+        if (m, s) not in pending:
+            print(f"skip {resnet_dir(name, m, s).name}, done", flush=True)
+    if not pending:
         return
-    d.mkdir(parents=True, exist_ok=True)
-    torch.manual_seed(a.seed)
-    np.random.seed(a.seed)
-    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
-    name = a.dataset
+    t_load = time.time()
     train, val, val_task, test = (get_data(name, s) for s in ("train", "val", "val_task", "test"))
     if a.limit:  # quick smoke test on a few rows
         train = {k: (v[:a.limit] if isinstance(v, (list, np.ndarray)) else v) for k, v in train.items()}
-    model = build_model(name, train["gt"].shape[1]).to(device)
-    start = time.time()
-    log = train_stage1(model, name, train, val, a.targets, device, a)
-    torch.save(model.state_dict(), d / "backbone.pt")
-    # Stage 2: frozen concept logits -> task labels
-    lg = {s: concept_logits(model, dd, name, device, a.batch_size)
-          for s, dd in (("train", train), ("val", val_task), ("test", test))}
+    preload = name in ("Shapes3d", "DermaMNIST")
+    train_ds = Images(train["ids"], train["source"], preload)
+    val_ds = Images(val["ids"], val["source"], preload)
+    # Reuse val_ds when val and val_task cover the exact same rows (DermaMNIST, CUB).
+    same_val = val["ids"] == val_task["ids"]
+    val_task_ds = val_ds if same_val else Images(val_task["ids"], val_task["source"], preload)
+    test_ds = Images(test["ids"], test["source"], preload)
+    train_loader = make_loader(train_ds, True, a.batch_size, persist=True)
+    train_eval_loader = make_loader(train_ds, False, a.batch_size)
+    val_loader = make_loader(val_ds, False, a.batch_size, persist=True)
+    val_task_loader = val_loader if same_val else make_loader(val_task_ds, False, a.batch_size)
+    test_loader = make_loader(test_ds, False, a.batch_size)
+    print(f"loaded {name} ({len(train['ids'])} train, {len(val['ids'])} val, {len(test['ids'])} test) "
+          f"in {time.time() - t_load:.1f}s", flush=True)
+
+    k_dim = train["gt"].shape[1]
     n_classes = int(max(train["y"].max(), test["y"].max())) + 1
-    head = train_stage2(lg["train"], torch.tensor(train["y"]), lg["val"], torch.tensor(val_task["y"]), n_classes, device)
-    torch.save(head.state_dict(), d / "head.pt")
-    with torch.no_grad():
-        task_logits = head(lg["test"].to(device)).cpu().numpy()
-    np.savez(d / "test_preds.npz", concept_logits=lg["test"].numpy(), concept_gt=test["gt"],
-             task_logits=task_logits, task_gt=test["y"])
-    json.dump(dict(args=vars(a), seconds=time.time() - start, epochs=log), (d / "train_log.json").open("w"))
-    print(f"saved {d}")
+    for mode, seed in pending:
+        d = resnet_dir(name, mode, seed)
+        d.mkdir(parents=True, exist_ok=True)
+        print(f"=== {d.name} | device={device} | batch_size={a.batch_size} ===", flush=True)
+        torch.manual_seed(seed)
+        np.random.seed(seed)
+        a._run_seed = seed  # JevH cell selection seed matches the run seed
+        model = build_model(name, k_dim).to(device)
+        start = time.time()
+        log, jevh_info = train_stage1(model, name, train, val, train_loader, val_loader, mode, device, a)
+        torch.save(model.state_dict(), d / "backbone.pt")
+        # Stage 2: frozen concept logits -> task labels
+        t_s2 = time.time()
+        lg = {
+            "train": concept_logits(model, train_eval_loader, len(train["ids"]), k_dim, device),
+            "val": concept_logits(model, val_task_loader, len(val_task["ids"]), k_dim, device),
+            "test": concept_logits(model, test_loader, len(test["ids"]), k_dim, device),
+        }
+        head = train_stage2(lg["train"], torch.tensor(train["y"]), lg["val"], torch.tensor(val_task["y"]), n_classes, device)
+        torch.save(head.state_dict(), d / "head.pt")
+        with torch.no_grad():
+            task_logits = head(lg["test"].to(device)).cpu().numpy()
+        np.savez(
+            d / "test_preds.npz",
+            concept_logits=lg["test"].numpy(), concept_gt=test["gt"],
+            task_logits=task_logits, task_gt=test["y"],
+            backbone=np.array("resnet18_grp"),
+        )
+        run_args = {**{k: v for k, v in vars(a).items() if not k.startswith("_")},
+                    "dataset": name, "targets": mode, "seed": seed}
+        secs, s2_secs = time.time() - start, time.time() - t_s2
+        json.dump(dict(args=run_args, jevh=jevh_info, seconds=secs, stage2_seconds=s2_secs, epochs=log),
+                  (d / "train_log.json").open("w"))
+        print(f"saved {d} in {secs:.1f}s (stage2 {s2_secs:.1f}s)", flush=True)
+
+
+def run(a):
+    """Run all requested datasets, target modes, and seeds sequentially."""
+    backbone = getattr(a, "backbone", "resnet")
+    if a.lr is None:
+        a.lr = {"clip": 1e-3, "clipft": 1e-5, "resnet": 1e-4}[backbone]
+    if backbone == "clip":
+        from jevh.train_cbl import run as run_clip
+        run_clip(argparse.Namespace(**vars(a)))
+        return
+    if backbone == "clipft":
+        from jevh.train_clipft import run as run_clipft
+        run_clipft(a)
+        return
+    # ResNet path: soft/hard/gt/jevh_* with group loss -> *_grp_seed* dirs.
+    if a.batch_size >= 1024:  # CLIP default is large; ResNet image batches need to be smaller
+        a.batch_size = 256
+    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    datasets = ["DermaMNIST", "CUB", "CelebA", "Shapes3d"] if "all" in a.dataset else a.dataset
+    for name in datasets:
+        run_dataset(name, a, device)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset", required=True, choices=list(A.SPLITS))
-    ap.add_argument("--targets", default="soft", choices=["soft", "hard", "gt"])
-    ap.add_argument("--seed", type=int, default=132)
+    ap.add_argument("--dataset", nargs="+", default=["all"], choices=list(A.SPLITS) + ["all"],
+                    help="dataset(s) to run, or 'all' for the full sweep")
+    ap.add_argument("--targets", nargs="+", default=["soft", "jevh_no_calib"], choices=TARGET_CHOICES)
+    ap.add_argument("--backbone", choices=["clip", "resnet", "clipft"], default="resnet",
+                    help="resnet = group-loss ResNet; clip = frozen CLIP; clipft = CLIP last-block FT")
+    ap.add_argument("--seed", nargs="+", type=int, default=[132, 213, 312])
     ap.add_argument("--epochs", type=int, default=100, help="maximum stage 1 epochs")
     ap.add_argument("--patience", type=int, default=8)
-    ap.add_argument("--batch-size", type=int, default=512)
+    ap.add_argument("--min-delta", type=float, default=5e-4, help="minimum val_loss drop to reset early stopping")
+    ap.add_argument("--batch-size", type=int, default=256, help="256 for ResNet/clipft; 4096 for frozen CLIP")
+    ap.add_argument("--budget-images", type=int, default=340, help="JevH expert budget in image-equivalents (cells = budget * k)")
+    ap.add_argument("--expert-mass", type=float, default=0.5, help="fraction of concept loss mass on expert cells")
+    ap.add_argument("--min-expert", type=int, default=20, help="min expert cells per concept to fit Platt")
+    ap.add_argument("--lr", type=float, default=None,
+                    help="default: 1e-4 resnet, 1e-5 clipft, 1e-3 frozen clip")
     ap.add_argument("--limit", type=int, help="train on only this many rows (smoke test)")
     ap.add_argument("--force", action="store_true", help="retrain even if results exist")
     run(ap.parse_args())

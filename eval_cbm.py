@@ -5,8 +5,13 @@ Reads results/cbm/{dataset}_{targets}_seed{seed}/test_preds.npz (made by train_c
   results/cbm/table2_jevcbm.csv    published rows plus Jev-CBM (soft) and Jev-CBM (hard)
   figures/table2_jevcbm.{png,pdf}  summary figure
 
-Usage: python eval_cbm.py
+Usage:
+  python eval_cbm.py              # all metrics (DIS is slow)
+  python eval_cbm.py --no-dis     # skip DIS; cache the rest
+  python eval_cbm.py --dis-only   # fill in DIS on existing metrics.json caches
+  python eval_cbm.py --exclude "JevH-CLIP (unc)" "JevH-CLIP (random)"
 """
+import argparse
 import json
 
 import matplotlib.pyplot as plt
@@ -17,10 +22,15 @@ from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.metrics import f1_score, roc_auc_score
 
 import contamination as C
+from jevh.matrix import JEVH_METHODS
 from train_cbm import OUT
 
 FIG_DIR = C.ROOT / "figures"
 METRICS = ["F1(Y)", "F1(C)", "ROC_auc(C)", "DIS", "ECCE(C)"]
+FAST = [m for m in METRICS if m != "DIS"]
+# Bar colors: black baselines, light/dark grey published, red Jev, purple FullJev, blue JevH.
+LIGHT_GREY, MID_GREY, DARK_GREY = "#BBBBBB", "#888888", "#555555"
+RED, PURPLE, BLUE = "#C44E52", "#8172B3", "#4C72B0"
 # Published Table 2 (Debole et al. 2026), each cell is (mean, std).
 PUBLISHED = {
     "Shapes3d": {
@@ -69,37 +79,72 @@ def kuiper(p, t):
     return cum.max() - cum.min()
 
 
-def dci_disentanglement(z, gt):
+def dci_disentanglement(z, gt, label=""):
     """DCI disentanglement (Eastwood and Williams 2018): gradient boosting importances, 70/30 split."""
     n = len(z)
     tr = np.random.default_rng(0).permutation(n)[: int(0.7 * n)]
     keep = [j for j in range(gt.shape[1]) if len(np.unique(gt[tr, j])) > 1]  # skip concepts absent from train
     imp = np.zeros((z.shape[1], len(keep)))
     for c, j in enumerate(keep):
+        print(f"  DIS {label} concept {c + 1}/{len(keep)}", flush=True)
         imp[:, c] = np.abs(GradientBoostingClassifier().fit(z[tr], gt[tr, j]).feature_importances_)
     per_code = 1 - scipy.stats.entropy(imp.T + 1e-11, base=imp.shape[1])
     return float((per_code * imp.sum(1) / imp.sum()).sum())
 
 
-def run_metrics(d):
-    """Table 2 metrics for one run directory (cached in metrics.json)."""
+def run_metrics(d, compute_dis=True, dis_only=False):
+    """Table 2 metrics for one run directory (cached in metrics.json; DIS can be filled in later)."""
     cache = d / "metrics.json"
-    if cache.exists():
-        return json.load(cache.open())
-    r = np.load(d / "test_preds.npz")
+    m = json.load(cache.open()) if cache.exists() else {}
+    need = ["DIS"] if dis_only else (METRICS if compute_dis else FAST)
+    if all(k in m for k in need):
+        print(f"cached {d.name}", flush=True)
+        return m
+    r = np.load(d / "test_preds.npz", allow_pickle=True)
     z, gt = r["concept_logits"], r["concept_gt"].astype(int)
-    prob = 1 / (1 + np.exp(-z))
+    ds_name = next(c for c in ("DermaMNIST", "Shapes3d", "CelebA", "CUB") if d.name.startswith(c + "_"))
+    # Group softmax for CLIP / clipft / _grp_ ResNet / JevH; legacy ResNet soft/hard stay sigmoid.
+    use_groups = (
+        "_clip_" in d.name or "_clipft_" in d.name or "_grp_" in d.name or "jevh_" in d.name
+        or ("backbone" in r.files and "clip" in str(r["backbone"]))
+    )
+    if use_groups:
+        from jevh.loss import logits_to_probs
+        prob = logits_to_probs(z, ds_name)
+    else:
+        prob = 1 / (1 + np.exp(-np.clip(z, -50, 50)))
     k = z.shape[1]
-    m = {
-        "F1(Y)": f1_score(r["task_gt"], r["task_logits"].argmax(1), average="macro"),
-        "F1(C)": np.mean([f1_score(gt[:, j], prob[:, j] >= 0.5, average="macro") for j in range(k)]),
-        "ROC_auc(C)": np.mean([roc_auc_score(gt[:, j], z[:, j]) for j in range(k) if len(np.unique(gt[:, j])) > 1]),
-        "DIS": dci_disentanglement(z, gt),
-        "ECCE(C)": np.mean([kuiper(prob[:, j], gt[:, j]) for j in range(k)]),
-    }
-    m = {a: float(b) for a, b in m.items()}
+    if not dis_only:
+        print(f"metrics {d.name} (n={len(z)}, k={k})", flush=True)
+        m.update({
+            "F1(Y)": float(f1_score(r["task_gt"], r["task_logits"].argmax(1), average="macro")),
+            "F1(C)": float(np.mean([f1_score(gt[:, j], prob[:, j] >= 0.5, average="macro") for j in range(k)])),
+            "ROC_auc(C)": float(np.mean(
+                [roc_auc_score(gt[:, j], z[:, j]) for j in range(k) if len(np.unique(gt[:, j])) > 1])),
+            "ECCE(C)": float(np.mean([kuiper(prob[:, j], gt[:, j]) for j in range(k)])),
+        })
+    if compute_dis and "DIS" not in m:
+        print(f"DIS {d.name} (n={len(z)}, k={k}) ...", flush=True)
+        m["DIS"] = dci_disentanglement(z, gt, label=d.name)
     json.dump(m, cache.open("w"))
     return m
+
+
+def bar_color(method):
+    """Color for one method bar: black / light grey / dark grey / red / purple / blue."""
+    if method.startswith("CBM @"):
+        return "#000000"
+    if method in ("LaBo", "LF-CBM", "VLG-CBM"):
+        return LIGHT_GREY
+    if method.startswith("VH-CBM"):
+        return DARK_GREY
+    if method.startswith("Jev-CBM"):
+        return RED
+    if method.startswith("FullJev"):
+        return PURPLE
+    if method.startswith("JevH"):
+        return BLUE
+    return MID_GREY
 
 
 def plot(table):
@@ -108,7 +153,7 @@ def plot(table):
     fig, axes = plt.subplots(len(datasets), len(METRICS), figsize=(18, 3.2 * len(datasets)), constrained_layout=True)
     for i, ds in enumerate(datasets):
         sub = table[table.dataset == ds].reset_index(drop=True)
-        color = ["#C44E52" if m.startswith("Jev") else "#888888" for m in sub.method]
+        color = [bar_color(m) for m in sub.method]
         for j, met in enumerate(METRICS):
             ax = axes[i, j]
             ax.barh(range(len(sub)), sub[met], xerr=sub[met + "_std"], color=color, capsize=2)
@@ -121,27 +166,75 @@ def plot(table):
     plt.close(fig)
 
 
+def fmt(mean, std):
+    """Format mean +/- std, or n/a when the metric is missing."""
+    return "n/a" if pd.isna(mean) else f"{mean:.2f} ± {std:.2f}"
+
+
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--no-dis", action="store_true", help="skip slow DIS; cache the other metrics")
+    g.add_argument("--dis-only", action="store_true", help="only compute missing DIS on cached metrics")
+    ap.add_argument("--exclude", nargs="+", default=[],
+                    help="exact method names to drop from the table and figure")
+    a = ap.parse_args()
+    skip = set(a.exclude)
+
     rows = []
     for ds, methods in PUBLISHED.items():
         for method, cells in methods.items():
+            if method in skip:
+                continue
             row = dict(dataset=ds, method=method, n_seeds=3)
             for met, (mean, std) in zip(METRICS, cells):
                 row[met], row[met + "_std"] = mean, std
             rows.append(row)
-        for mode in ("soft", "hard", "gt"):
-            runs = sorted(OUT.glob(f"{ds}_{mode}_seed*/test_preds.npz"))
+        # tag: legacy | grp | clip | clipft  -> glob under results/cbm/
+        mode_specs = (
+            [("soft", "legacy", "Jev-CBM ResNet (soft)"),
+             ("hard", "legacy", "Jev-CBM ResNet (hard)"),
+             ("gt", "legacy", "CBM @100% (ours, GT ResNet)"),
+             ("soft", "grp", "Jev-CBM ResNet (soft, group)"),
+             ("hard", "grp", "Jev-CBM ResNet (hard, group)"),
+             ("soft", "clip", "FullJev-CLIP (softmax)"),
+             ("hard", "clip", "FullJev-CLIP (hard)"),
+             ("gt", "clip", "FullJev-CLIP (gt)"),
+             ("soft", "clipft", "FullJev-CLIP-FT (soft)")]
+            + [(m, "clip", f"JevH-CLIP ({m.removeprefix('jevh_')})") for m in JEVH_METHODS]
+            + [(m, "grp", f"JevH-ResNet ({m.removeprefix('jevh_')})") for m in JEVH_METHODS]
+        )
+        for mode, tag, label in mode_specs:
+            if label in skip:
+                continue
+            if tag == "legacy":
+                pat = f"{ds}_{mode}_seed*/test_preds.npz"
+                runs = sorted(p for p in OUT.glob(pat)
+                              if "_clip_" not in p.parent.name and "_clipft_" not in p.parent.name
+                              and "_grp_" not in p.parent.name)
+            elif tag == "grp":
+                runs = sorted(OUT.glob(f"{ds}_{mode}_grp_seed*/test_preds.npz"))
+            elif tag == "clipft":
+                runs = sorted(OUT.glob(f"{ds}_{mode}_clipft_seed*/test_preds.npz"))
+            else:
+                runs = sorted(OUT.glob(f"{ds}_{mode}_clip_seed*/test_preds.npz"))
             if not runs:
                 continue
-            ms = pd.DataFrame([run_metrics(p.parent) for p in runs])
-            row = dict(dataset=ds, method=f"Jev-CBM ({mode})" if mode != "gt" else "CBM @100% (ours, GT)", n_seeds=len(runs))
+            print(f"=== {ds} {label}: {len(runs)} runs ===", flush=True)
+            ms = pd.DataFrame([
+                run_metrics(p.parent, compute_dis=not a.no_dis, dis_only=a.dis_only) for p in runs])
+            row = dict(dataset=ds, method=label, n_seeds=len(runs))
             for met in METRICS:
-                row[met], row[met + "_std"] = ms[met].mean(), ms[met].std(ddof=1) if len(ms) > 1 else 0.0
+                if met not in ms.columns:
+                    row[met], row[met + "_std"] = float("nan"), float("nan")
+                else:
+                    row[met] = ms[met].mean()
+                    row[met + "_std"] = ms[met].std(ddof=1) if len(ms) > 1 else 0.0
             rows.append(row)
     table = pd.DataFrame(rows)
     table.to_csv(OUT / "table2_jevcbm.csv", index=False)
     plot(table)
     show = table[["dataset", "method", "n_seeds"]].copy()
     for met in METRICS:
-        show[met] = [f"{m:.2f} ± {s:.2f}" for m, s in zip(table[met], table[met + "_std"])]
+        show[met] = [fmt(m, s) for m, s in zip(table[met], table[met + "_std"])]
     print(show.to_string(index=False))
