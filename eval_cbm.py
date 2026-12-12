@@ -10,6 +10,7 @@ Usage:
   python eval_cbm.py --no-dis     # skip DIS; cache the rest
   python eval_cbm.py --dis-only   # fill in DIS on existing metrics.json caches
   python eval_cbm.py --exclude "JevH-CLIP (unc)" "JevH-CLIP (random)"
+  python eval_cbm.py --exclude ablations VLM CBM@ VH
 """
 import argparse
 import json
@@ -65,6 +66,16 @@ PUBLISHED = {
         "VLG-CBM": [(.60, .01), (.79, .01), (.91, .01), (.61, .01), (.23, .13)],
         "VH-CBM CLIP": [(.80, .01), (.82, .01), (.92, .01), (.56, .01), (.02, .01)],
         "VH-CBM DINO": [(.88, .01), (.89, .01), (.94, .01), (.71, .01), (.02, .01)]},
+}
+# Shortcuts for --exclude: expand to exact method names.
+EXCLUDE_ALIASES = {
+    "ablations": {
+        f"JevH-CLIP ({m.removeprefix('jevh_')})"
+        for m in JEVH_METHODS if m not in ("jevh_unc", "jevh_no_calib")
+    },
+    "VLM": {"LaBo", "LF-CBM", "VLG-CBM"},
+    "CBM@": {m for methods in PUBLISHED.values() for m in methods if m.startswith("CBM @")},
+    "VH": {"VH-CBM CLIP", "VH-CBM DINO"},
 }
 
 
@@ -177,9 +188,11 @@ if __name__ == "__main__":
     g.add_argument("--no-dis", action="store_true", help="skip slow DIS; cache the other metrics")
     g.add_argument("--dis-only", action="store_true", help="only compute missing DIS on cached metrics")
     ap.add_argument("--exclude", nargs="+", default=[],
-                    help="exact method names to drop from the table and figure")
+                    help="method names or aliases (ablations, VLM, CBM@, VH) to drop from table/figure")
     a = ap.parse_args()
-    skip = set(a.exclude)
+    skip = set()
+    for tok in a.exclude:
+        skip |= EXCLUDE_ALIASES.get(tok, {tok})
 
     rows = []
     for ds, methods in PUBLISHED.items():
