@@ -1,1 +1,1 @@
-"""JevH annotate-then-CBL helpers (matrix edits + calibration)."""
+"""JevH annotate-then-CBL helpers and VH-CBM GP prior trainer (train_vhcbm)."""

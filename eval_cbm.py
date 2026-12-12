@@ -10,7 +10,8 @@ Usage:
   python eval_cbm.py --no-dis     # skip DIS; cache the rest
   python eval_cbm.py --dis-only   # fill in DIS on existing metrics.json caches
   python eval_cbm.py --exclude "JevH-CLIP (unc)" "JevH-CLIP (random)"
-  python eval_cbm.py --exclude ablations VLM CBM@ VH
+  python eval_cbm.py --exclude ablations VLM CBM@ VH JevH
+  python eval_cbm.py --no-dis --include VLM FullJev Jev-CBM
 """
 import argparse
 import json
@@ -67,16 +68,46 @@ PUBLISHED = {
         "VH-CBM CLIP": [(.80, .01), (.82, .01), (.92, .01), (.56, .01), (.02, .01)],
         "VH-CBM DINO": [(.88, .01), (.89, .01), (.94, .01), (.71, .01), (.02, .01)]},
 }
-# Shortcuts for --exclude: expand to exact method names.
-EXCLUDE_ALIASES = {
+# Ours method labels used by mode_specs below (and by --include / --exclude).
+JEV_CBM_LABELS = {
+    "Jev-CBM ResNet (soft)", "Jev-CBM ResNet (hard)",
+    "Jev-CBM ResNet (soft, group)", "Jev-CBM ResNet (hard, group)",
+}
+FULLJEV_LABELS = {
+    "FullJev-CLIP (softmax)", "FullJev-CLIP (hard)", "FullJev-CLIP (gt)",
+    "FullJev-CLIP-FT (soft)",
+}
+# Shortcuts for --exclude / --include: expand to exact method names.
+METHOD_ALIASES = {
     "ablations": {
         f"JevH-CLIP ({m.removeprefix('jevh_')})"
         for m in JEVH_METHODS if m not in ("jevh_unc", "jevh_no_calib")
     },
+    "JevH": {
+        f"JevH-{tag} ({m.removeprefix('jevh_')})"
+        for tag in ("CLIP", "ResNet") for m in JEVH_METHODS
+    },
+    "Jev-CBM": JEV_CBM_LABELS,
+    "FullJev": FULLJEV_LABELS,
     "VLM": {"LaBo", "LF-CBM", "VLG-CBM"},
     "CBM@": {m for methods in PUBLISHED.values() for m in methods if m.startswith("CBM @")},
     "VH": {"VH-CBM CLIP", "VH-CBM DINO"},
 }
+
+
+def expand_methods(tokens):
+    """Expand alias or exact method tokens into a set of method names."""
+    out = set()
+    for tok in tokens:
+        out |= METHOD_ALIASES.get(tok, {tok})
+    return out
+
+
+def want_method(label, skip, keep):
+    """True if label survives --exclude and optional --include allowlist."""
+    if label in skip:
+        return False
+    return not keep or label in keep
 
 
 def kuiper(p, t):
@@ -116,7 +147,8 @@ def run_metrics(d, compute_dis=True, dis_only=False):
     ds_name = next(c for c in ("DermaMNIST", "Shapes3d", "CelebA", "CUB") if d.name.startswith(c + "_"))
     # Group softmax for CLIP / clipft / _grp_ ResNet / JevH; legacy ResNet soft/hard stay sigmoid.
     use_groups = (
-        "_clip_" in d.name or "_clipft_" in d.name or "_grp_" in d.name or "jevh_" in d.name
+        "_clip_" in d.name or "_clipft_" in d.name or "_grp_" in d.name or "_gp_" in d.name
+        or "jevh_" in d.name
         or ("backbone" in r.files and "clip" in str(r["backbone"]))
     )
     if use_groups:
@@ -148,6 +180,8 @@ def bar_color(method):
     if method in ("LaBo", "LF-CBM", "VLG-CBM"):
         return LIGHT_GREY
     if method.startswith("VH-CBM"):
+        return DARK_GREY
+    if method.startswith("vhcbm_"):
         return DARK_GREY
     if method.startswith("Jev-CBM"):
         return RED
@@ -188,16 +222,17 @@ if __name__ == "__main__":
     g.add_argument("--no-dis", action="store_true", help="skip slow DIS; cache the other metrics")
     g.add_argument("--dis-only", action="store_true", help="only compute missing DIS on cached metrics")
     ap.add_argument("--exclude", nargs="+", default=[],
-                    help="method names or aliases (ablations, VLM, CBM@, VH) to drop from table/figure")
+                    help="method names or aliases to drop (ablations, JevH, Jev-CBM, FullJev, VLM, CBM@, VH)")
+    ap.add_argument("--include", nargs="+", default=[],
+                    help="if set, keep only these method names or aliases (same tokens as --exclude)")
     a = ap.parse_args()
-    skip = set()
-    for tok in a.exclude:
-        skip |= EXCLUDE_ALIASES.get(tok, {tok})
+    skip = expand_methods(a.exclude)
+    keep = expand_methods(a.include)
 
     rows = []
     for ds, methods in PUBLISHED.items():
         for method, cells in methods.items():
-            if method in skip:
+            if not want_method(method, skip, keep):
                 continue
             row = dict(dataset=ds, method=method, n_seeds=3)
             for met, (mean, std) in zip(METRICS, cells):
@@ -216,19 +251,23 @@ if __name__ == "__main__":
              ("soft", "clipft", "FullJev-CLIP-FT (soft)")]
             + [(m, "clip", f"JevH-CLIP ({m.removeprefix('jevh_')})") for m in JEVH_METHODS]
             + [(m, "grp", f"JevH-ResNet ({m.removeprefix('jevh_')})") for m in JEVH_METHODS]
+            + [("vhcbm_repro", "gp", "vhcbm_repro (ours)"),
+               ("vhcbm_jev", "gp", "vhcbm_jev (ours)")]
         )
         for mode, tag, label in mode_specs:
-            if label in skip:
+            if not want_method(label, skip, keep):
                 continue
             if tag == "legacy":
                 pat = f"{ds}_{mode}_seed*/test_preds.npz"
                 runs = sorted(p for p in OUT.glob(pat)
                               if "_clip_" not in p.parent.name and "_clipft_" not in p.parent.name
-                              and "_grp_" not in p.parent.name)
+                              and "_grp_" not in p.parent.name and "_gp_" not in p.parent.name)
             elif tag == "grp":
                 runs = sorted(OUT.glob(f"{ds}_{mode}_grp_seed*/test_preds.npz"))
             elif tag == "clipft":
                 runs = sorted(OUT.glob(f"{ds}_{mode}_clipft_seed*/test_preds.npz"))
+            elif tag == "gp":
+                runs = sorted(OUT.glob(f"{ds}_{mode}_gp_seed*/test_preds.npz"))
             else:
                 runs = sorted(OUT.glob(f"{ds}_{mode}_clip_seed*/test_preds.npz"))
             if not runs:
