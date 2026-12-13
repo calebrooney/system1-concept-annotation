@@ -13,11 +13,27 @@ pip install -r requirements.txt
 pip install typesafe-sdk
 ```
 
-2. Put your TypeSafe API key in a `.env` file at the repo root. Annotation calls use paid TypeSafe API credits.
+2. Put your TypeSafe API key in a `.env` file at the repo root only if you plan to re-run annotations. Training and evaluation can use the shipped caches with no API key.
 
 ```
 TYPESAFE_API_KEY=your_key_here
 ```
+
+## Cached FullJev annotations
+
+`results/annotations/` already holds the FullJev concept labels used in the paper (89,004 images across the seven train and val splits). Each file is JSONL with one row per image: `image_id`, `tokens`, and `answers` (per-concept probabilities in `[0, 1]`).
+
+| File | Images |
+| --- | ---: |
+| `CUB_train_fulljev.jsonl` | 5,994 |
+| `CelebA_train_fulljev.jsonl` | 25,000 |
+| `CelebA_val_fulljev.jsonl` | 1,000 |
+| `Shapes3d_train_fulljev.jsonl` | 48,000 |
+| `Shapes3d_val_fulljev.jsonl` | 1,000 |
+| `DermaMNIST_train_fulljev.jsonl` | 7,007 |
+| `DermaMNIST_val_fulljev.jsonl` | 1,003 |
+
+Skip the annotate step below unless you want to regenerate labels. `annotate.py` resumes from these caches and only calls the API for missing image ids.
 
 ## Datasets
 
@@ -28,9 +44,9 @@ Download each dataset from the source below, then place the files as listed. Der
 - [Shapes3d](https://github.com/google-deepmind/3d-shapes): put `3dshapes.h5` under `Shapes3d/` (or set `SHAPES3D_H5` to its path)
 - [DermaMNIST](https://medmnist.com/) (`dermamnist_224.npz` from [Zenodo](https://zenodo.org/records/10519652)): no action needed (`DermaMNIST/etl.py` fetches the file)
 
-## Annotate images with FullJev
+## Annotate images with FullJev (optional)
 
-Run once per dataset split. Interrupted runs resume from the JSONL cache.
+Run only if you need to regenerate or extend the caches. Interrupted runs resume from the JSONL files above. Annotation calls use paid TypeSafe API credits.
 
 ```bash
 python annotate.py --dataset CUB --split train

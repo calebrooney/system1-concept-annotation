@@ -40,5 +40,9 @@ DermaMNIST/*.npz
 # Cursor
 .cursorrules
 .cursor/rules/
-results/
 plans/
+
+# Large training outputs (keep FullJev annotation caches for reproducibility)
+results/*
+!results/annotations/
+!results/annotations/**
