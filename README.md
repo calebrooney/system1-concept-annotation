@@ -19,7 +19,7 @@ pip install typesafe-sdk
 TYPESAFE_API_KEY=your_key_here
 ```
 
-## Cached FullJev annotations
+## Cached Jev annotations
 
 `results/annotations/` already holds the FullJev concept labels used in the paper (89,004 images across the seven train and val splits). Each file is JSONL with one row per image: `image_id`, `tokens`, and `answers` (per-concept probabilities in `[0, 1]`).
 
@@ -44,7 +44,7 @@ Download each dataset from the source below, then place the files as listed. Der
 - [Shapes3d](https://github.com/google-deepmind/3d-shapes): put `3dshapes.h5` under `Shapes3d/` (or set `SHAPES3D_H5` to its path)
 - [DermaMNIST](https://medmnist.com/) (`dermamnist_224.npz` from [Zenodo](https://zenodo.org/records/10519652)): no action needed (`DermaMNIST/etl.py` fetches the file)
 
-## Annotate images with FullJev (optional)
+## Annotate images with Jev (optional)
 
 Run only if you need to regenerate or extend the caches. Interrupted runs resume from the JSONL files above. Annotation calls use paid TypeSafe API credits.
 
@@ -60,7 +60,7 @@ python annotate.py --dataset DermaMNIST --split val
 
 Use `--dry-run` to count images and estimate cost with no API calls.
 
-## Evaluate FullJev annotations
+## Evaluate Jev annotations
 
 ```bash
 python eval_annotations.py
@@ -68,7 +68,7 @@ python eval_annotations.py
 
 ## Train concept bottleneck models
 
-Train ResNet-18 sequential CBMs with soft and hard FullJev targets (three seeds):
+Train ResNet-18 sequential CBMs with soft and hard FullJev targets (three seeds). Use a GPU if you can:
 
 ```bash
 python train_cbm.py --backbone resnet --dataset all --targets soft hard --seed 132 213 312 --batch-size 256
@@ -77,7 +77,7 @@ python train_cbm.py --backbone resnet --dataset all --targets soft hard --seed 1
 ## Evaluate trained models
 
 ```bash
-python eval_cbm.py --no-dis #disentanglement is not a quick calculation on a laptop
+python eval_cbm.py --no-dis #disentanglement is not a quick calculation
 python eval_cbm.py --dis-only
 python eval_cbm_leak.py
 ```
