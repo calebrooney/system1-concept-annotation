@@ -13,7 +13,7 @@ pip install -r requirements.txt
 pip install typesafe-sdk
 ```
 
-2. Put your TypeSafe API key in a `.env` file at the repo root:
+2. Put your TypeSafe API key in a `.env` file at the repo root. Annotation calls use paid TypeSafe API credits.
 
 ```
 TYPESAFE_API_KEY=your_key_here
@@ -21,12 +21,12 @@ TYPESAFE_API_KEY=your_key_here
 
 ## Datasets
 
-Place the data files as follows. DermaMNIST downloads itself on first use.
+Download each dataset from the source below, then place the files as listed. DermaMNIST downloads itself on first use.
 
-- CUB: extract `CUB_200_2011` under `CUB/`, and keep `CUB/attributes.txt`
-- CelebA: put `img_align_celeba/`, `list_attr_celeba.txt`, and `list_eval_partition.txt` under `CelebA/`
-- Shapes3d: put `3dshapes.h5` under `Shapes3d/` (or set `SHAPES3D_H5` to its path)
-- DermaMNIST: no action needed (`DermaMNIST/etl.py` fetches `dermamnist_224.npz`)
+- [CUB-200-2011](https://www.vision.caltech.edu/datasets/cub_200_2011/): extract `CUB_200_2011` under `CUB/`, and keep `CUB/attributes.txt`
+- [CelebA](https://mmlab.ie.cuhk.edu.hk/projects/CelebA.html): put `img_align_celeba/`, `list_attr_celeba.txt`, and `list_eval_partition.txt` under `CelebA/`
+- [Shapes3d](https://github.com/google-deepmind/3d-shapes): put `3dshapes.h5` under `Shapes3d/` (or set `SHAPES3D_H5` to its path)
+- [DermaMNIST](https://medmnist.com/) (`dermamnist_224.npz` from [Zenodo](https://zenodo.org/records/10519652)): no action needed (`DermaMNIST/etl.py` fetches the file)
 
 ## Annotate images with FullJev
 

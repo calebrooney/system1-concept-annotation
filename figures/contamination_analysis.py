@@ -125,6 +125,8 @@ def verdicts(g, m):
 COL = dict(id="#9AA0A6", clean="#2C7FB8", chance="#222222",
            recall="#C51B7D", pos="#FDB863", erased="#C51B7D", control="#2C7FB8",
            achromatic="#7F7F7F", edit="#C51B7D", spine="#555555")
+plt.rcParams["font.family"] = "sans-serif"
+plt.rcParams["font.sans-serif"] = ["Arial", "Helvetica", "DejaVu Sans"]
 
 
 def save(fig, name):
@@ -143,6 +145,12 @@ def style_ax(ax):
     ax.spines["left"].set_color(COL["spine"])
     ax.spines["bottom"].set_color(COL["spine"])
     ax.tick_params(labelsize=10, colors=COL["spine"])
+
+
+def bold_ty(ax, title, ylabel, title_size=13, label_size=12):
+    """Set title and y-axis label in bold (x label stays regular)."""
+    ax.set_title(title, fontsize=title_size, pad=8, fontweight="bold")
+    ax.set_ylabel(ylabel, fontsize=label_size, fontweight="bold")
 
 
 def errs(R, names, key, scale=1):
@@ -175,10 +183,9 @@ def fig_grounding(R, V):
                   label="Chance" if j == 0 else None)
     ax.set_xticks(x)
     ax.set_xticklabels(names, fontsize=11)
-    ax.set_ylabel("Balanced accuracy", fontsize=11, fontweight="bold")
     ax.set_ylim(0, 1.05)
     ax.set_xlim(-0.55, len(names) - 0.45)
-    ax.set_title("ID-level check", fontsize=12, pad=8, fontweight="bold")
+    bold_ty(ax, "ID-level check", "Balanced accuracy")
     ax.legend(frameon=False, fontsize=9, loc="upper left", ncols=1)
 
     # Right: pixel-level check on erased concepts.
@@ -195,10 +202,9 @@ def fig_grounding(R, V):
                label="50% pass threshold")
     ax.set_xticks(x)
     ax.set_xticklabels(names, fontsize=11)
-    ax.set_ylabel("Relative drop (%)", fontsize=11, fontweight="bold")
     ax.set_ylim(0, 115)
     ax.set_xlim(-0.55, len(names) - 0.45)
-    ax.set_title("Pixel-level check", fontsize=12, pad=8, fontweight="bold")
+    bold_ty(ax, "Pixel-level check", "Relative drop (%)")
     ax.legend(frameon=False, fontsize=9, loc="upper left")
     save(fig, "contamination_grounding")
 
@@ -232,8 +238,7 @@ def fig_per_concept(Ds):
             ax.set_xlim(0.4, 1.02)
             ax.set_ylim(0.4, 1.02)
             ax.set_xlabel("Clean balanced accuracy", fontsize=10)
-            ax.set_ylabel("Grayscale balanced accuracy", fontsize=10, fontweight="bold")
-            ax.set_title("CUB (112 concepts)", fontsize=12, pad=8, fontweight="bold")
+            bold_ty(ax, "CUB (112 concepts)", "Grayscale balanced accuracy")
             ax.legend(frameon=False, fontsize=9, loc="upper left")
         elif name == "CelebA":
             ax.grid(axis="x", color="#EEEEEE", linewidth=0.8, zorder=0)
@@ -256,7 +261,7 @@ def fig_per_concept(Ds):
                     t.set_color(COL["control"])
             ax.axvline(0.5, color=COL["chance"], linestyle="--", linewidth=1.1)
             ax.set_xlabel("Balanced accuracy", fontsize=10)
-            ax.set_title("CelebA (red = erased, blue = control)", fontsize=12, pad=8, fontweight="bold")
+            ax.set_title("CelebA (red = erased, blue = control)", fontsize=13, pad=8, fontweight="bold")
             ax.legend(frameon=False, fontsize=9, loc="lower right")
             ax.set_xlim(0.45, 1.02)
         else:
@@ -274,7 +279,7 @@ def fig_per_concept(Ds):
             ax.set_yticklabels([c.replace("_", " ") for c in D["concepts"]], fontsize=9)
             ax.axvline(0.5, color=COL["chance"], linestyle="--", linewidth=1.1)
             ax.set_xlabel("Balanced accuracy", fontsize=10)
-            ax.set_title(f"{name} ({n_c} concepts)", fontsize=12, pad=8, fontweight="bold")
+            ax.set_title(f"{name} ({n_c} concepts)", fontsize=13, pad=8, fontweight="bold")
             ax.legend(frameon=False, fontsize=9, loc="upper right")
             ax.set_xlim(0, 0.95)
     save(fig, "per_concept_breakdown")
