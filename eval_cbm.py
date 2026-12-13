@@ -75,7 +75,6 @@ JEV_CBM_LABELS = {
 }
 FULLJEV_LABELS = {
     "FullJev-CLIP (softmax)", "FullJev-CLIP (hard)", "FullJev-CLIP (gt)",
-    "FullJev-CLIP-FT (soft)",
 }
 # Shortcuts for --exclude / --include: expand to exact method names.
 METHOD_ALIASES = {
@@ -145,9 +144,9 @@ def run_metrics(d, compute_dis=True, dis_only=False):
     r = np.load(d / "test_preds.npz", allow_pickle=True)
     z, gt = r["concept_logits"], r["concept_gt"].astype(int)
     ds_name = next(c for c in ("DermaMNIST", "Shapes3d", "CelebA", "CUB") if d.name.startswith(c + "_"))
-    # Group softmax for CLIP / clipft / _grp_ ResNet / JevH; legacy ResNet soft/hard stay sigmoid.
+    # Group softmax for CLIP / _grp_ ResNet / JevH; legacy ResNet soft/hard stay sigmoid.
     use_groups = (
-        "_clip_" in d.name or "_clipft_" in d.name or "_grp_" in d.name or "_gp_" in d.name
+        "_clip_" in d.name or "_grp_" in d.name
         or "jevh_" in d.name
         or ("backbone" in r.files and "clip" in str(r["backbone"]))
     )
@@ -180,8 +179,6 @@ def bar_color(method):
     if method in ("LaBo", "LF-CBM", "VLG-CBM"):
         return LIGHT_GREY
     if method.startswith("VH-CBM"):
-        return DARK_GREY
-    if method.startswith("vhcbm_"):
         return DARK_GREY
     if method.startswith("Jev-CBM"):
         return RED
@@ -238,7 +235,7 @@ if __name__ == "__main__":
             for met, (mean, std) in zip(METRICS, cells):
                 row[met], row[met + "_std"] = mean, std
             rows.append(row)
-        # tag: legacy | grp | clip | clipft  -> glob under results/cbm/
+        # tag: legacy | grp | clip  -> glob under results/cbm/
         mode_specs = (
             [("soft", "legacy", "Jev-CBM ResNet (soft)"),
              ("hard", "legacy", "Jev-CBM ResNet (hard)"),
@@ -247,12 +244,9 @@ if __name__ == "__main__":
              ("hard", "grp", "Jev-CBM ResNet (hard, group)"),
              ("soft", "clip", "FullJev-CLIP (softmax)"),
              ("hard", "clip", "FullJev-CLIP (hard)"),
-             ("gt", "clip", "FullJev-CLIP (gt)"),
-             ("soft", "clipft", "FullJev-CLIP-FT (soft)")]
+             ("gt", "clip", "FullJev-CLIP (gt)")]
             + [(m, "clip", f"JevH-CLIP ({m.removeprefix('jevh_')})") for m in JEVH_METHODS]
             + [(m, "grp", f"JevH-ResNet ({m.removeprefix('jevh_')})") for m in JEVH_METHODS]
-            + [("vhcbm_repro", "gp", "vhcbm_repro (ours)"),
-               ("vhcbm_jev", "gp", "vhcbm_jev (ours)")]
         )
         for mode, tag, label in mode_specs:
             if not want_method(label, skip, keep):
@@ -260,14 +254,10 @@ if __name__ == "__main__":
             if tag == "legacy":
                 pat = f"{ds}_{mode}_seed*/test_preds.npz"
                 runs = sorted(p for p in OUT.glob(pat)
-                              if "_clip_" not in p.parent.name and "_clipft_" not in p.parent.name
-                              and "_grp_" not in p.parent.name and "_gp_" not in p.parent.name)
+                              if "_clip_" not in p.parent.name
+                              and "_grp_" not in p.parent.name)
             elif tag == "grp":
                 runs = sorted(OUT.glob(f"{ds}_{mode}_grp_seed*/test_preds.npz"))
-            elif tag == "clipft":
-                runs = sorted(OUT.glob(f"{ds}_{mode}_clipft_seed*/test_preds.npz"))
-            elif tag == "gp":
-                runs = sorted(OUT.glob(f"{ds}_{mode}_gp_seed*/test_preds.npz"))
             else:
                 runs = sorted(OUT.glob(f"{ds}_{mode}_clip_seed*/test_preds.npz"))
             if not runs:

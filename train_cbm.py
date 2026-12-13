@@ -4,13 +4,10 @@
   -> results/cbm/{dataset}_{mode}_clip_seed{seed}/
 --backbone resnet: ResNet18 with group-structured concept loss (soft/hard/gt/jevh_*)
   -> results/cbm/{dataset}_{mode}_grp_seed{seed}/  (old non-_grp_ dirs left intact)
---backbone clipft: CLIP ViT-L/14 last-block fine-tune (jevh/train_clipft.py)
-  -> results/cbm/{dataset}_{mode}_clipft_seed{seed}/
 
 Usage:
   python -m jevh.embed_clip --dataset all --split all
   python train_cbm.py --dataset all --targets soft jevh_no_calib --backbone resnet --batch-size 256
-  python train_cbm.py --dataset all --targets soft --backbone clipft --batch-size 64
 """
 import argparse
 import json
@@ -336,14 +333,10 @@ def run(a):
     """Run all requested datasets, target modes, and seeds sequentially."""
     backbone = getattr(a, "backbone", "resnet")
     if a.lr is None:
-        a.lr = {"clip": 1e-3, "clipft": 1e-5, "resnet": 1e-4}[backbone]
+        a.lr = {"clip": 1e-3, "resnet": 1e-4}[backbone]
     if backbone == "clip":
         from jevh.train_cbl import run as run_clip
         run_clip(argparse.Namespace(**vars(a)))
-        return
-    if backbone == "clipft":
-        from jevh.train_clipft import run as run_clipft
-        run_clipft(a)
         return
     # ResNet path: soft/hard/gt/jevh_* with group loss -> *_grp_seed* dirs.
     if a.batch_size >= 1024:  # CLIP default is large; ResNet image batches need to be smaller
@@ -359,18 +352,18 @@ if __name__ == "__main__":
     ap.add_argument("--dataset", nargs="+", default=["all"], choices=list(A.SPLITS) + ["all"],
                     help="dataset(s) to run, or 'all' for the full sweep")
     ap.add_argument("--targets", nargs="+", default=["soft", "jevh_no_calib"], choices=TARGET_CHOICES)
-    ap.add_argument("--backbone", choices=["clip", "resnet", "clipft"], default="resnet",
-                    help="resnet = group-loss ResNet; clip = frozen CLIP; clipft = CLIP last-block FT")
+    ap.add_argument("--backbone", choices=["clip", "resnet"], default="resnet",
+                    help="resnet = group-loss ResNet; clip = frozen CLIP")
     ap.add_argument("--seed", nargs="+", type=int, default=[132, 213, 312])
     ap.add_argument("--epochs", type=int, default=100, help="maximum stage 1 epochs")
     ap.add_argument("--patience", type=int, default=8)
     ap.add_argument("--min-delta", type=float, default=5e-4, help="minimum val_loss drop to reset early stopping")
-    ap.add_argument("--batch-size", type=int, default=256, help="256 for ResNet/clipft; 4096 for frozen CLIP")
+    ap.add_argument("--batch-size", type=int, default=256, help="256 for ResNet; 4096 for frozen CLIP")
     ap.add_argument("--budget-images", type=int, default=340, help="JevH expert budget in image-equivalents (cells = budget * k)")
     ap.add_argument("--expert-mass", type=float, default=0.5, help="fraction of concept loss mass on expert cells")
     ap.add_argument("--min-expert", type=int, default=20, help="min expert cells per concept to fit Platt")
     ap.add_argument("--lr", type=float, default=None,
-                    help="default: 1e-4 resnet, 1e-5 clipft, 1e-3 frozen clip")
+                    help="default: 1e-4 resnet, 1e-3 frozen clip")
     ap.add_argument("--limit", type=int, help="train on only this many rows (smoke test)")
     ap.add_argument("--force", action="store_true", help="retrain even if results exist")
     run(ap.parse_args())

@@ -1,4 +1,4 @@
-"""Contamination check for the hosted Jev API on CUB, Derm7pt, CelebA and Shapes3d.
+"""Contamination check for the hosted Jev API on CUB, DermaMNIST, CelebA and Shapes3d.
 
 Three arms per dataset, all on the same sampled images:
   clean_image          pixels only
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from PIL import Image as PILImage, ImageDraw, ImageFilter, ImageOps
+from PIL import Image as PILImage, ImageDraw, ImageOps
 from typesafe_sdk import AsyncTypeSafeClient, Choice, Image, Noul
 
 ROOT = Path(__file__).parent
@@ -84,35 +84,6 @@ def load_cub(n):
     return dict(items=items, truth=truth, questions=questions, erased=erased, control=control, edit="grayscale")
 
 
-DERM_QUESTIONS = {
-    "pigment_network": "Does the skin lesion in `item` show an atypical pigment network?",
-    "blue_whitish_veil": "Does the skin lesion in `item` show a blue-whitish veil?",
-    "vascular_structures": "Does the skin lesion in `item` show atypical vascular structures (dotted or linear irregular vessels)?",
-    "pigmentation": "Does the skin lesion in `item` show irregular pigmentation (diffuse or localized)?",
-    "streaks": "Does the skin lesion in `item` show irregular streaks?",
-    "dots_and_globules": "Does the skin lesion in `item` show irregular dots and globules?",
-    "regression_structures": "Does the skin lesion in `item` show regression structures (blue or white areas)?",
-}
-
-
-def load_derm(n):
-    """Derm7pt: 7 binary Noul concepts (7-point clinical score > 0). Blur erases 4 fine structures, keeps 3 broad concepts."""
-    etl = load_etl("Derm7pt")
-    meta = etl.load_meta()
-    test = meta.iloc[etl.load_splits()["test"]]
-    test = spread(test, "diagnosis", n).set_index("case_num")
-    # Convert each checklist label to binary clinical presence (score > 0 in Derm7pt/etl.py).
-    truth = pd.DataFrame({c: test[c].map(m) > 0 for c, m in etl.CONCEPTS.items()}, index=test.index)
-    questions = {c: Noul(instructions=DERM_QUESTIONS[c]) for c in etl.CONCEPTS}
-    items = [
-        (i, etl.META_DIR.parent / "images" / r.derm, f"case_num {i}, file {r.derm}")
-        for i, r in test.iterrows()
-    ]
-    return dict(items=items, truth=truth, questions=questions, edit="blur",
-                erased=["pigment_network", "streaks", "dots_and_globules", "vascular_structures"],
-                control=["blue_whitish_veil", "pigmentation", "regression_structures"])
-
-
 def load_celeba(n):
     """CelebA: 40 attributes as Noul questions, lower face masked."""
     etl = load_etl("CelebA")
@@ -159,7 +130,7 @@ def dermamnist_question(c):
 
 
 def load_dermamnist(n):
-    """DermaMNIST test split: 7 exclusive lesion types. A center mask erases all 7, so there are no controls (H4 = N/A)."""
+    """DermaMNIST test split: 7 exclusive lesion types. A center mask erases all 7, so there are no control concepts."""
     etl = load_etl("DermaMNIST")
     labels = pd.DataFrame({"_cls": etl.load_labels("test")})
     idx = np.sort(spread(labels, "_cls", n).index.values)  # balanced across the 7 classes
@@ -171,9 +142,9 @@ def load_dermamnist(n):
                 erased=list(truth.columns), control=[])
 
 
-DATASETS = {"CUB": load_cub, "Derm7pt": load_derm, "DermaMNIST": load_dermamnist,
+DATASETS = {"CUB": load_cub, "DermaMNIST": load_dermamnist,
             "CelebA": load_celeba, "Shapes3d": load_shapes3d}
-ID_PREFIX = {"CUB": "CUB-200-2011", "Derm7pt": "Derm7pt", "DermaMNIST": "DermaMNIST",
+ID_PREFIX = {"CUB": "CUB-200-2011", "DermaMNIST": "DermaMNIST",
              "CelebA": "CelebA", "Shapes3d": "Shapes3d"}
 
 
@@ -190,9 +161,6 @@ def prepare_image(path, edit=None):
     if edit == "grayscale":
         # Luminance copied to 3 channels: removes color, keeps shape.
         img = ImageOps.grayscale(img).convert("RGB")
-    elif edit == "blur":
-        # Narrow blur: removes fine texture (network, dots, streaks), keeps color and broad regions.
-        img = img.filter(ImageFilter.GaussianBlur(radius=5))
     elif edit == "center_mask":
         # Gray box over the central lesion, leaves the surrounding skin visible.
         w, h = img.size

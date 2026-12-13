@@ -1,0 +1,54 @@
+\begin{table*}[t]
+    \centering
+    \caption{Numerical companion to Figure~\ref{fig:table23}: task and concept quality of Jev-CBM vs published CBMs.
+    F1(Y), F1(C), AUC(C), DIS, and ECCE(C) use Debole et~al.\ 2026 Table~2; LEAK and OIS use Debole et~al.\ 2025 Table~3.
+    ECCE(C), LEAK, and OIS are lower-is-better.
+    Bold: best among unsupervised methods (VLM-CBMs and Jev-CBM) in each column.
+    The rule under VH-CBM separates supervised baselines from unsupervised methods.
+    VH-CBM CLIP has no published LEAK/OIS. DermaMNIST LEAK/OIS are omitted.
+    Mean~$\pm$~std over seeds (3 for ours and VH-CBM; 5 for Debole Table~3 LEAK/OIS).}
+    \label{tab:table23-jevcbm}
+    \setlength{\tabcolsep}{3.2pt}
+    \small
+    \begin{tabular}{llccccccc}
+    \toprule
+    Dataset & Method & F1(Y) & F1(C) & AUC(C) & DIS & ECCE(C)$\downarrow$ & LEAK$\downarrow$ & OIS$\downarrow$ \\
+    \midrule
+     \multirow{7}{*}{Shapes3d} & CBM & $0.99\pm0.01$ & $0.99\pm0.01$ & $0.99\pm0.01$ & $0.99\pm0.01$ & $0.38\pm0.07$ & $0.18\pm0.06$ & $0.08\pm0.01$ \\
+       & VH-CBM CLIP & $0.99\pm0.01$ & $0.91\pm0.01$ & $0.95\pm0.01$ & $0.81\pm0.01$ & $0.03\pm0.01$ & -- & -- \\
+       \cmidrule{2-9}
+       & LaBo & $0.76\pm0.01$ & $0.56\pm0.01$ & $0.72\pm0.01$ & $0.28\pm0.01$ & $0.89\pm0.02$ & $0.81\pm0.01$ & \best{$0.15\pm0.01$} \\
+       & LF-CBM & $0.96\pm0.01$ & $0.57\pm0.01$ & $0.72\pm0.01$ & $0.28\pm0.01$ & $0.39\pm0.29$ & $0.64\pm0.01$ & \best{$0.15\pm0.01$} \\
+       & VLG-CBM & $0.49\pm0.06$ & $0.54\pm0.01$ & $0.68\pm0.01$ & $0.24\pm0.01$ & $0.31\pm0.25$ & $0.06\pm0.10$ & $0.16\pm0.01$ \\
+       & Jev-CBM (soft) & \best{$1.00\pm0.00$} & $0.76\pm0.00$ & \best{$0.94\pm0.00$} & \best{$0.77\pm0.00$} & $0.12\pm0.00$ & $0.12\pm0.00$ & $0.52\pm0.01$ \\
+       & Jev-CBM (hard) & \best{$1.00\pm0.00$} & \best{$0.78\pm0.00$} & $0.84\pm0.01$ & $0.67\pm0.01$ & \best{$0.07\pm0.00$} & \best{$0.00\pm0.00$} & $0.51\pm0.01$ \\
+    \midrule
+     \multirow{7}{*}{CelebA} & CBM & $0.96\pm0.01$ & $0.77\pm0.01$ & $0.93\pm0.01$ & $0.75\pm0.01$ & $0.32\pm0.15$ & $0.41\pm0.01$ & $0.13\pm0.01$ \\
+       & VH-CBM CLIP & $0.98\pm0.01$ & $0.69\pm0.01$ & $0.82\pm0.01$ & $0.40\pm0.01$ & $0.04\pm0.03$ & -- & -- \\
+       \cmidrule{2-9}
+       & LaBo & $0.98\pm0.01$ & $0.55\pm0.01$ & $0.66\pm0.01$ & $0.28\pm0.01$ & $0.77\pm0.20$ & $0.42\pm0.01$ & $0.18\pm0.01$ \\
+       & LF-CBM & \best{$0.99\pm0.01$} & $0.58\pm0.01$ & $0.68\pm0.01$ & $0.29\pm0.01$ & $0.40\pm0.24$ & $0.53\pm0.01$ & \best{$0.17\pm0.01$} \\
+       & VLG-CBM & $0.98\pm0.01$ & $0.54\pm0.01$ & $0.62\pm0.01$ & $0.22\pm0.01$ & $0.42\pm0.27$ & $0.92\pm0.01$ & $0.20\pm0.01$ \\
+       & Jev-CBM (soft) & $0.97\pm0.00$ & \best{$0.65\pm0.00$} & \best{$0.85\pm0.00$} & \best{$0.47\pm0.00$} & \best{$0.19\pm0.00$} & $0.55\pm0.01$ & $0.69\pm0.01$ \\
+       & Jev-CBM (hard) & $0.97\pm0.00$ & \best{$0.65\pm0.00$} & $0.83\pm0.00$ & $0.46\pm0.00$ & $0.20\pm0.00$ & \best{$0.35\pm0.05$} & $0.74\pm0.00$ \\
+    \midrule
+     \multirow{7}{*}{CUB} & CBM & $0.69\pm0.01$ & $0.86\pm0.01$ & $0.97\pm0.01$ & $0.75\pm0.01$ & $0.32\pm0.13$ & $0.10\pm0.02$ & $0.09\pm0.01$ \\
+       & VH-CBM CLIP & $0.80\pm0.01$ & $0.82\pm0.01$ & $0.92\pm0.01$ & $0.56\pm0.01$ & $0.02\pm0.01$ & -- & -- \\
+       \cmidrule{2-9}
+       & LaBo & $0.27\pm0.01$ & $0.56\pm0.01$ & $0.66\pm0.01$ & $0.19\pm0.01$ & $0.80\pm0.13$ & $0.01\pm0.01$ & $0.15\pm0.01$ \\
+       & LF-CBM & \best{$0.67\pm0.01$} & $0.48\pm0.01$ & $0.45\pm0.01$ & $0.19\pm0.01$ & $0.21\pm0.09$ & $0.01\pm0.01$ & $0.16\pm0.01$ \\
+       & VLG-CBM & $0.60\pm0.01$ & \best{$0.79\pm0.01$} & \best{$0.91\pm0.01$} & \best{$0.61\pm0.01$} & $0.23\pm0.13$ & $0.02\pm0.01$ & \best{$0.10\pm0.01$} \\
+       & Jev-CBM (soft) & $0.61\pm0.01$ & $0.68\pm0.00$ & $0.85\pm0.00$ & $0.35\pm0.00$ & $0.15\pm0.00$ & \best{$0.00\pm0.01$} & $0.16\pm0.00$ \\
+       & Jev-CBM (hard) & $0.56\pm0.00$ & $0.67\pm0.00$ & $0.84\pm0.00$ & $0.33\pm0.00$ & \best{$0.13\pm0.00$} & \best{$0.00\pm0.00$} & $0.17\pm0.00$ \\
+    \midrule
+     \multirow{7}{*}{DermaMNIST} & CBM @100\% & $0.68\pm0.03$ & $0.65\pm0.01$ & $0.91\pm0.00$ & $0.28\pm0.03$ & $0.41\pm0.11$ & -- & -- \\
+       & VH-CBM CLIP & $0.67\pm0.01$ & $0.67\pm0.03$ & $0.88\pm0.02$ & $0.28\pm0.04$ & $0.02\pm0.01$ & -- & -- \\
+       \cmidrule{2-9}
+       & LaBo & $0.57\pm0.01$ & $0.42\pm0.01$ & $0.57\pm0.01$ & $0.04\pm0.01$ & $0.86\pm0.22$ & -- & -- \\
+       & LF-CBM & $0.51\pm0.03$ & $0.42\pm0.01$ & $0.56\pm0.01$ & $0.05\pm0.01$ & $0.14\pm0.22$ & -- & -- \\
+       & VLG-CBM & $0.43\pm0.01$ & $0.42\pm0.01$ & $0.50\pm0.01$ & $0.02\pm0.01$ & $0.27\pm0.35$ & -- & -- \\
+       & Jev-CBM (soft) & \best{$0.68\pm0.01$} & \best{$0.64\pm0.00$} & \best{$0.88\pm0.00$} & $0.15\pm0.02$ & $0.19\pm0.00$ & -- & -- \\
+       & Jev-CBM (hard) & $0.67\pm0.01$ & $0.58\pm0.01$ & $0.87\pm0.01$ & \best{$0.16\pm0.02$} & \best{$0.06\pm0.00$} & -- & -- \\
+    \bottomrule
+    \end{tabular}
+\end{table*}

@@ -32,11 +32,12 @@ SEED = 42
 LEAK_MAX = 8000
 RF_MAX = 3000
 RF_TREES = 25
-# Main methods only (Debole datasets + DermaMNIST soft/hard/clip).
+# Main methods only (Debole datasets + DermaMNIST soft/hard/grp/clip).
 METHOD_PAT = re.compile(
-    r"^(Shapes3d|CelebA|CUB|DermaMNIST)_(soft|hard|soft_clip)_seed\d+$"
+    r"^(Shapes3d|CelebA|CUB|DermaMNIST)_(soft|hard|soft_grp|soft_clip)_seed\d+$"
 )
 LABEL = {"soft": "Jev-CBM ResNet (soft)", "hard": "Jev-CBM ResNet (hard)",
+         "soft_grp": "Jev-CBM ResNet (soft, group)",
          "soft_clip": "FullJev-CLIP (softmax)"}
 # Debole et al. Table 3 (arXiv:2504.19774): (F1(Y), AUC(C), LEAK, DIS, OIS) as (mean, std).
 PUBLISHED = {
@@ -256,11 +257,11 @@ def eval_run(d):
 def plot_gaps(gaps_df):
     """Debole Fig. 3 style: mean F1 gap vs concept prefix, one panel per dataset."""
     datasets = [d for d in ("Shapes3d", "CelebA", "CUB", "DermaMNIST") if d in set(gaps_df["dataset"])]
-    modes = [m for m in ("soft", "hard", "soft_clip") if m in set(gaps_df["mode"])]
+    modes = [m for m in ("soft", "hard", "soft_grp", "soft_clip") if m in set(gaps_df["mode"])]
     fig, axes = plt.subplots(1, len(datasets), figsize=(4.2 * len(datasets), 4.0), constrained_layout=True)
     if len(datasets) == 1:
         axes = [axes]
-    colors = {"soft": "#C44E52", "hard": "#4C72B0", "soft_clip": "#8172B3"}
+    colors = {"soft": "#C44E52", "hard": "#4C72B0", "soft_grp": "#DD8452", "soft_clip": "#8172B3"}
     for ax, ds in zip(axes, datasets):
         for mode in modes:
             sub = gaps_df[(gaps_df["dataset"] == ds) & (gaps_df["mode"] == mode)]
@@ -355,7 +356,8 @@ if __name__ == "__main__":
     # Stable order: Debole datasets with published first, then our methods under each.
     method_rank = {m: i for i, m in enumerate(
         ["CBM", "Naïve", "LaBo", "LF-CBM", "VLG-CBM",
-         "Jev-CBM ResNet (hard)", "Jev-CBM ResNet (soft)", "FullJev-CLIP (softmax)"])}
+         "Jev-CBM ResNet (hard)", "Jev-CBM ResNet (soft)",
+         "Jev-CBM ResNet (soft, group)", "FullJev-CLIP (softmax)"])}
     ds_rank = {"Shapes3d": 0, "CelebA": 1, "CUB": 2, "DermaMNIST": 3}
     table = pd.DataFrame(rows)
     table["_ds"] = table["dataset"].map(ds_rank)

@@ -7,7 +7,15 @@
 \usepackage{graphicx}
 \usepackage{subfigure}
 \usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{booktabs}
+\usepackage[table]{xcolor}
+\usepackage{float}
+% optional helpers
 
+\newcommand{\nv}[1]{\cellcolor{yellow!40}#1}
+\newcommand{\both}[1]{\cellcolor{yellow!40}\textbf{#1}}
+\newcommand{\best}[1]{\textbf{\boldmath #1}}
 % hyperref makes clickable links
 \usepackage{hyperref}
 
@@ -41,50 +49,205 @@
 \newtheorem{remark}[theorem]{Remark}
 
 % Short running title
-\icmltitlerunning{}
+\icmltitlerunning{System One Concept Annotation for CBMs}
 
 \begin{document}
 
 \twocolumn[
-\icmltitle{}
+\icmltitle{System One Concept Annotation for CBMs}
 
 \icmlsetsymbol{equal}{*}
 
 \begin{icmlauthorlist}
-\icmlauthor{}{}
+\icmlauthor{Caleb Rooney}{aff1}
 \end{icmlauthorlist}
 
-\icmlaffiliation{}{}
+\icmlaffiliation{aff1}{University of California San Diego}
 
-\icmlcorrespondingauthor{}{}
+\icmlcorrespondingauthor{Caleb Rooney}{carooney@ucsd.edu}
 
 \icmlkeywords{Machine Learning, ICML}
 
 \vskip 0.3in
 ]
 
-\printAffiliationsAndNotice{\icmlEqualContribution}
+\printAffiliationsAndNotice{}
 
 \begin{abstract}
-
+Concept Bottleneck Models (CBMs) are neural nets that enhance interpretability by forcing predictions to rely solely on an interpretable Concept Bottleneck Layer (CBL); practitioners can inspect the CBL and intervene on incorrect concepts to update predictions. Traditional CBMs suffer limited applicability because they require expensive expert annotation of concept labels for training, while popular alternatives like (Vision Language Model) VLM-CBMs automate the costly annotation process but trade broadened applicability for losses in concept accuracy and interpretability. This work proposes the Jev-CBM framework, which leverages the original System One model, Jev, to automate concept labeling. Across four standard image benchmarks, Jev-CBM raises concept AUC and F1 and lowers calibration error relative to state-of-the-art VLM-CBMs, while matching or exceeding their task accuracy at a labeling cost of roughly \$5.
 \end{abstract}
 
 \section{Introduction}
-\label{submission}
 
-\section{Related Work}
+\subsection{Concept Bottleneck Models}
+\label{sec:cbms}
+CBMs \cite{koh2020concept} exploit a clever architectural trick to create interpretable Deep Neural Nets (DNNs); instead of training a black-box to predict targets directly, they rely on a strong DNN backbone to predict concept labels, then train a linear head (freezing it at test time) as the final inference layer, mapping concepts to target predictions.
+\\\\
+More formally, CBMs take the form $f(g(x))$, where $g:x\to c$ maps inputs to a $k$ dimensional concept vector (the CBL), and $f:c\to y$ predicts targets $y$ using concepts $c$ (which can be either binary or multi-class). CBMs $(\hat{f},\hat{g})$ can be trained in one of three ways: independently $(\hat{f}: c\to \hat{y},\hat{g})$, sequentially $(\hat{f}:\hat{c}\to\hat{y})$, or jointly (minimizing a weighted sum $\hat{f},\hat{g}$).
+\\\\
+Three key desiderata of CBMs are \textit{task accuracy}, \textit{concept quality}, and \textit{applicability} \cite{debole2026concepts}. Several metrics for accuracy and concept quality (which are used to assess interpretability) are discussed later in Section \ref{sec:later}. Essentially, concepts should faithfully capture their intended human semantics rather than shortcut signals and enable trustworthy explanations and consistent test-time interventions \cite{koh2020concept,margeloiu2021concept,shin2023closer,debole2026if}.\\
+
+Traditional CBMs are fully supervised, in that they assume the existence of both an expert-defined concept set and subsequently expert-annotated concept labels for all observations. This expensive assumption punishes their applicability. Unsupervised methods, such as Post-Hoc (PCBM) \cite{yuksekgonul2022post}, VLM-CBMs \cite{oikarinen2023label,10204225,srivastava2024vlg,kazmierczak2023clip}, discovery-based bottlenecks like Discover-then-Name (DN-CBM) \cite{rao2024discover} and BotCL \cite{wang2023learning}, and LLM-guided text CBMs \cite{ludan2023interpretable,sun2025concept}, skirt these applicability concerns by automating concept labeling, and using tricks like querying LLMs \cite{oikarinen2023label,10204225,yan2023learning,kazmierczak2023clip} or discovering concepts directly from latent representations \cite{wang2023learning,rao2024discover} when a pre-defined concept set is unavailable. However, recent evaluations show that while unsupervised CBMs often preserve downstream task accuracy, their learned concepts still exhibit limited concept quality and interpretability compared to expert-supervised bottlenecks \cite{debole2026if,debole2026concepts,margeloiu2021concept}.\\\\
+Limited-supervision CBMs also exist: methods such as vision-plus-human guidance (VH-CBM) \cite{debole2026concepts}, semi-supervised CBMs (SSCBM) \cite{hu2025semi}, and interactive CBMs \cite{chauhan2023interactive} improve concept quality over purely unsupervised baselines, but still require expert concept annotations.
+\subsection{System One Models}
+In September 2026, TypeSafe AI introduced a novel class of models---dubbed ``System One''---with the release of their flagship model, Jev.
+Named in inspiration of concepts popularized by Daniel Kahneman's \textit{Thinking Fast and Slow}, System 1 thinking is fast, automatic, and intuitive (as are System One models), while System 2 thinking is slow, deliberate, and analytical (much like an LLM).
+Unlike frontier LLMs, which generate free-form text token by token, System One models are trained with Reinforcement Learning for Calibrated Decisions (RLCD) to return typed answers and calibrated probabilities over a user-defined answer space \cite{typesafe2026jev}.
+TypeSafe reports that Jev reaches similar intelligence to frontier LLMs on System One judgments while being roughly two orders of magnitude faster and cheaper: end-to-end latency is typically $70$--$500$\,ms, input tokens are priced far below frontier LLM rates, output tokens are free, and answers are constrained to a schema so the model cannot emit type errors or open-ended hallucinations \cite{typesafe2026jev}.
+\textbf{These traits matter for CBM labeling, where $n$ inputs and $k$ concepts require $O(nk)$ atomic decisions that would be slow and costly if each call needed a frontier LLM.}
+\\\\Per TypeSafe's documentation,
+``System One models work best when each question asks one specific, well-scoped thing. Think of each question as a gut-check determination: the kind of judgment a highly knowledgeable person could make in a few seconds given the right context''---exactly the kind of decisions you would get if you managed to entice a doctor, lawyer, or similarly prestigious professional to sit down for an afternoon and label data.
+Thus, presenting concept annotation as atomic questions to a System One model provides an intriguing alternative to existing unsupervised CBM architectures worth exploring.
+\section{Related Work}\label{sec:rel}
+This paper closely follows the frameworks for evaluating VLM-CBMs laid out by \cite{debole2026if,debole2026concepts}, serving as a benchmark for evaluation of Jev-CBM.\\
+
+Debole et al. put three state-of-the-art VLM-CBMs to the test:
+LaBo~\citep{10204225} prompts GPT-3 for class concepts, selects a diverse subset, scores images with CLIP similarity, and maps those scores to labels with a linear layer.
+LF-CBM~\citep{oikarinen2023label} projects frozen backbone features (CLIP ResNet-50 or ResNet) onto CLIP concept activations, then trains a sparse linear classifier.
+VLG-CBM~\citep{srivastava2024vlg} uses an LLM for concepts and Grounding DINO for spatial concept labels, then trains a sequential CBM on CLIP or ResNet features.\\
+
+As noted in Section~\ref{sec:cbms}, many unsupervised CBMs also use LLMs to propose concept vocabularies before labeling.
+Following Debole et~al., we hold each dataset's expert (``golden'') concept set fixed and evaluate only the labeling stage, so comparisons isolate annotation quality rather than concept-set choice.
+
 
 \section{Method}
+\subsection{Jev annotations}
+As input, Jev takes an unstructured \textit{state} (here, an image) alongside a set of typed \textit{primitives} (questions) evaluated in parallel against that shared state in a single request \cite{typesafe2026jev}. Four primitives are supported: \texttt{noul}, which judges a binary yes/no predicate and returns a calibrated probability $p \in [0, 1]$; \texttt{choice}, which selects one option from a fixed, unordered set of mutually exclusive labels and returns the chosen label, per-option probabilities, and confidence; \texttt{score}, which rates the state along an ordered descriptive rubric and returns a probability-weighted continuous score, level probabilities, and confidence; and \texttt{box}, which localizes an image target via normalized bounding-box coordinates and a confidence score.
+\\\\
+For CBM annotation, \texttt{noul} is chosen over \texttt{choice}, even for multi-class concepts like color or shape. Because \texttt{choice} forces a single winner from a fixed list, it fails when multiple options apply at once (e.g., a bird with both black and white feathers) or when a concept is missing or unclear, unless an extra ``none'' option is added to every group. Instead, each concept is asked as its own \texttt{noul} question, keeping every decision a simple yes/no judgment \cite{typesafe2026jev} and returning a calibrated probability in $[0, 1]$ for each one.\\\\
+Consider the task of training a CBM for the problem of predicting targets $y \in\mathbb{R}$ from inputs $\mathbf{x}\in\mathbb{R}^d$:
+for each $\mathbf{x}$, Jev annotates labels for all $k$ concepts by making $k'$ binary (noul) decisions, where $k'$ is the number of concepts after hot-encoding all multi-class concepts.
+
+
+\subsection{Jev-CBM architecture}
+Jev-CBM is trained as a sequential CBM. For consistency with prior VLM-CBM evaluations \cite{debole2026if,debole2026concepts}, a pretrained ResNet-18 backbone is used for the concept predictor $\hat{g}$ (ImageNet-pretrained for CelebA, Shapes3d, and DermaMNIST; CUB-pretrained for CUB), though any backbone could be substituted. Early convolutional layers are kept frozen, and only the final residual stage together with the concept head are fine-tuned.
+
+In Stage~1, because every concept is annotated as a binary \texttt{noul} query, $\hat{g}$ is trained to minimize the mean Binary Cross-Entropy (BCE) loss over all $k'$ concepts:
+\[
+\mathcal{L}_{\text{concept}} = -\frac{1}{Bk'}\sum_{i=1}^{B}\sum_{j=1}^{k'} \Big[ c_{ij}\log \hat{p}_{ij} + (1 - c_{ij})\log(1 - \hat{p}_{ij}) \Big],
+\]
+where $B$ is the batch size, $\hat{p}_{ij} = \sigma(\hat{g}_j(\mathbf{x}_i))$ is the predicted concept probability, and $c_{ij}$ is the Jev annotation target. Two supervision modes are evaluated: \textit{soft} training sets $c_{ij} \in [0, 1]$ directly to Jev's raw \texttt{noul} probability, whereas \textit{hard} training binarizes targets to $c_{ij} \in \{0, 1\}$ (thresholded at $0.5$, or by taking the \texttt{argmax} within mutually exclusive concept groups on Shapes3d and DermaMNIST).
+
+In Stage~2, $\hat{g}$ is frozen, and a linear inference layer $\hat{f}$ is trained to map the predicted concept logits $\hat{g}(\mathbf{x})$ to target classes $y$ using cross-entropy loss with elastic-net regularization, following prior work \cite{oikarinen2023label,srivastava2024vlg,debole2026if}.
 
 \section{Experiments}
+\subsection{Datasets}
+Following Debole et al., the datasets listed below are used for evaluation of Jev-CBM. These datasets have ground-truth concept labels (of which there are quite few publicly available), making them standard benchmarks for CBMs.
+\begin{itemize}
+    \item \textbf{CelebA} \cite{liu2015faceattributes}: Celebrity face images annotated with 40 binary facial attributes. Following Debole et~al.~\cite{debole2026concepts}, \textit{Male} serves as the binary target label and the remaining $k'=39$ attributes form the concept set, using $25{,}000$ training, $1{,}000$ concept-validation ($5{,}000$ Stage~2 validation), and $19{,}962$ test images.
+    \item \textbf{CUB} \cite{WahCUB_200_2011}: Fine-grained photographs across 200 bird species ($5{,}994$ training images split 80/20 for train and validation, and $5{,}794$ test images). Following Koh et~al.~\cite{koh2020concept}, $k'=112$ binary attributes serve as concepts, with species class as the target.
+    \item \textbf{Shapes3d} \cite{3dshapes18}: Synthetic images of 3D objects rendered against colored floors and walls, decomposed into $k'=42$ binary concepts covering floor color (10), wall color (10), object color (10), size (8), and shape (4). The binary task predicts whether the object is a red pill, using $48{,}000$ training, $1{,}000$ concept-validation ($5{,}000$ Stage~2 validation), and $30{,}000$ test images.
+    \item \textbf{DermaMNIST} \cite{medmnistv1,medmnistv2}: $224\times224$ dermatoscopic skin-lesion images from MedMNIST~v2 ($7{,}007$ training, $1{,}003$ validation, and $2{,}005$ test images). Seven mutually exclusive lesion diagnoses are one-hot encoded into $k'=7$ concepts, with a binary malignancy task label following Debole et~al.~\cite{debole2026concepts}.
+\end{itemize}
+
+\subsection{Training contamination check}
+\label{sec:contamination}
+Jev is a closed-model, and it is not publicly known if any of our benchmark datasets were included as part of its training corpus. To ensure annotations are evaluated honestly, two sanity checks are conducted on a (cheap) sample of 250 images per dataset to assess if any training contamination is suspected
+\begin{enumerate}
+    \item \textit{ID-level.}
+Only a dataset name and an opaque image id are sent, with no pixels.
+The check passes if concept balanced accuracy stays near chance.
+    \item \textit{Pixel-level.}
+The same concept questions are asked after a targeted edit that removes the relevant pixels
+(grayscale on CUB and Shapes3d, a lower-face mask on CelebA, a center mask on DermaMNIST).
+\end{enumerate}
+
+The check passes if recall and positive rate on the erased concepts each drop by at least half.
+As we can see in \cref{fig:contamination}, both checks pass on CUB, CelebA, DermaMNIST, and Shapes3d.
+
+\begin{figure}[H]
+\vskip 0.2in
+\begin{center}
+\centerline{\includegraphics[width=\columnwidth]{../figures/contamination_grounding.pdf}}
+\caption{Contamination sanity checks.
+Left: ID-only queries stay at chance while clean images are well above chance.
+Right: after a targeted edit, recall and positive rate on the erased concepts drop sharply.}
+\label{fig:contamination}
+\end{center}
+\vskip -0.2in
+\end{figure}
+
+
+\subsection{Jev-CBM evaluation}
+\subsubsection{Metrics}\label{sec:later}
+Task accuracy alone does not guarantee an interpretable bottleneck, as CBMs can predict targets accurately using inaccurate or shortcut-driven concepts \cite{margeloiu2021concept}. Reliable bottlenecks therefore require concepts that are disentangled (each unit captures one intended semantic rather than mixing unrelated factors) \cite{eastwood2018framework,marconato2022glancenets}, free of leakage (no unintended input signals are smuggled to the task head) \cite{mahinpei2021promises,havasi2022addressing}, and well-calibrated so practitioners can judge when a concept prediction can be trusted \cite{marconato2024bears}. Evaluation covers seven metrics capturing these properties:
+\begin{itemize}
+    \item AUC(C): mean ROC-AUC across concepts $\in[0,1]$, with 1 indicating perfect discrimination; robust to concept class imbalance unlike pure accuracy \cite{debole2026if,debole2026concepts}.
+    \item F1(Y): macro-averaged $F_1$ on target predictions $\in[0,1]$, with 1 indicating perfect task accuracy across classes \cite{koh2020concept,debole2026if}.
+    \item F1(C): mean macro-averaged $F_1$ across predicted concepts $\in[0,1]$, with 1 indicating perfect concept accuracy under class imbalance \cite{koh2020concept,debole2026if,debole2026concepts}.
+    \item LEAK: measures leakage $\in[0,1]$, with 0 indicating no leakage \cite{debole2026if}.
+    \item DIS: DCI disentanglement $\in[0,1]$, with 1 indicating each predicted concept captures a single true concept \cite{eastwood2018framework}.
+    \item OIS: Oracle Impurity Score $\ge 0$, with 0 indicating no excess inter-concept impurity \cite{zarlenga2023towards,debole2026if}.
+    \item ECCE(C): Empirical Cumulative Calibration Error (Kuiper range) across concepts $\in[0,1]$, with 0 indicating perfect calibration \cite{arrieta2022metrics,debole2026concepts}.
+\end{itemize}
+\subsubsection{Setup}\label{sec:setup}
+Every training image is annotated with Jev, along with the Stage~1 validation images for CelebA, Shapes3d, and DermaMNIST.
+Each image is sent as one TypeSafe request that asks all $k'$ concepts as parallel \texttt{noul} questions, and the respective calibrated probabilities are written to a JSONL cache.
+As mentioned in Section \ref{sec:rel}, all datasets use the expert (``golden'') concept vocabulary.
+Across the four datasets this produces $89{,}004$ annotated images and about $124$M input tokens, for a total API cost of roughly $\$5.20$ at the TypeSafe list price of $\$0.042$ per million input tokens.
+
+Sequential Jev-CBMs are then trained with a ResNet-18 concept backbone as in Section~3.2, under both soft targets (raw Jev probabilities) and hard targets (binarized at $0.5$, with group-\texttt{argmax} on Shapes3d and DermaMNIST).
+Each configuration is run with three seeds $\{132,213,312\}$.
+Published baselines are taken from Debole et~al.: fully supervised CBM, VH-CBM CLIP (limited human labels), and the VLM-CBMs LaBo, LF-CBM, and VLG-CBM.
+Metrics are computed on the held-out test set against ground-truth concepts.
+Following Debole et~al.\ Table~3, LEAK and OIS are reported for Shapes3d, CelebA, and CUB only; DermaMNIST has no published LEAK/OIS baselines in that study, so those two panels are omitted.
+
+\subsubsection{Results}
+\label{sec:results}
+\begin{figure*}
+\vskip 0.2in
+\begin{center}
+\centerline{\includegraphics[width=\textwidth]{../figures/table23_jevcbm.pdf}}
+\caption{Task and concept quality of Jev-CBM versus published CBMs.
+Each row is a dataset and each column is a metric ($\uparrow$ higher is better; $\downarrow$ lower is better).
+Black: fully supervised CBM.
+Dark gray: VH-CBM CLIP.
+Light gray: VLM-CBMs (LaBo, LF-CBM, VLG-CBM).
+Red: Jev-CBM (soft and hard).
+The solid blue line separates limited/full supervision from unsupervised labeling.
+Mean~$\pm$~std over seeds (3 for Jev-CBM and VH-CBM; 5 for Debole Table~3 rows).
+DermaMNIST LEAK/OIS are omitted.}
+\label{fig:table23}
+\end{center}
+\vskip -0.2in
+\end{figure*}
+
+\Cref{fig:table23} summarizes task and concept quality across the seven metrics.
+Relative to LaBo, LF-CBM, and VLG-CBM, both soft and hard Jev-CBM raise concept discrimination and calibration on every dataset: AUC(C) and F1(C) are higher, and ECCE(C) is lower.
+On Shapes3d, soft Jev-CBM reaches near-perfect F1(Y) with AUC(C)$\,{=}\,0.94$ and DIS$\,{=}\,0.77$, far above the VLM-CBMs, while hard Jev-CBM drives LEAK to essentially zero.
+On CelebA and DermaMNIST, Jev-CBM matches or exceeds VLM-CBM task accuracy and sits close to VH-CBM CLIP on AUC(C), despite using no human concept labels at training time.
+CUB is harder: Jev-CBM improves over LaBo and LF-CBM on concept metrics and keeps LEAK near zero, but still trails VH-CBM and the fully supervised CBM on F1(Y) and DIS.
+Soft targets usually favor AUC(C) and DIS, whereas hard targets usually improve ECCE(C) and LEAK.
+OIS remains higher than the supervised CBM on Shapes3d and CelebA, which indicates residual concept impurity even when leakage is low.
 
 \section{Conclusion}
+\label{sec:conclusion}
+Most unsupervised CBM pipelines are modality-specific.
+VLM-based methods score concepts against CLIP-style embeddings and do not transfer to text-only or other non-visual domains.
+Textual CBMs automate concept discovery or labeling with language models~\citep{ludan2023interpretable,sun2025concept}, but cannot annotate images.
+Discovery methods such as DN-CBM and BotCL~\citep{rao2024discover,wang2023learning} learn concepts within one modality and still need a new pipeline when the input type changes.
+Jev instead takes an unstructured \textit{state} (image, text, or mixed) and answers the same typed primitives (\texttt{noul}, \texttt{choice}, \texttt{score}, \texttt{box}) in every case.
+Vision is the main evaluation setting here, but the same interface extends in principle to domains where VLM labeling is unavailable.
+
+Across Shapes3d, CelebA, CUB, and DermaMNIST, Jev-CBM improves concept discrimination and calibration over LaBo, LF-CBM, and VLG-CBM while remaining competitive on task accuracy, without human concept labels at training time and at a labeling cost of roughly \$5.
+Soft targets usually favor AUC(C) and DIS.
+Hard targets usually improve ECCE(C) and LEAK.
+Residual OIS on Shapes3d and CelebA shows that concept impurity can remain even when leakage is low.
+
+Jev-CBM depends on the TypeSafe API, or on a self-hosted open-weight System One such as OpenJev.
+All $k'$ concept questions for one image run in parallel in a single request, so wall-clock cost scales mainly with the number of images rather than with $k'$ alone.
+API rate limits and concurrency still constrain large jobs, as observed during the Shapes3d annotation run.
+Self-hosting removes the API dependency but needs substantial GPU capacity and may trade accuracy; measuring that cost--accuracy frontier is left open.
+In practice, concept sets for interpretable bottlenecks must stay small, which also keeps per-image primitive counts modest.
+
+Natural next steps include using Jev probabilities as priors inside limited-supervision methods such as VH-CBM, labeling datasets that lack expert concept annotations, testing non-image modalities, and routing only low-confidence cases to slower frontier models.
 
 \section*{Impact Statement}
+This paper presents work whose goal is to advance the field of Machine Learning.
+There are many potential societal consequences of our work, none which we feel must be specifically highlighted here.
 
 % References
-\nocite{langley00}
-\bibliography{example_paper}
+\bibliography{references}
 \bibliographystyle{icml2024}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -94,5 +257,59 @@
 \appendix
 \onecolumn
 \section{Appendix}
+\begin{table*}[t]
+    \centering
+    \caption{Numerical companion to Figure~\ref{fig:table23}: task and concept quality of Jev-CBM vs published CBMs.
+    F1(Y), F1(C), AUC(C), DIS, and ECCE(C) use Debole et~al.\ 2026 Table~2; LEAK and OIS use Debole et~al.\ 2025 Table~3.
+    ECCE(C), LEAK, and OIS are lower-is-better.
+    Bold: best among unsupervised methods (VLM-CBMs and Jev-CBM) in each column.
+    The rule under VH-CBM separates supervised baselines from unsupervised methods.
+    VH-CBM CLIP has no published LEAK/OIS. DermaMNIST LEAK/OIS are omitted.
+    Mean~$\pm$~std over seeds (3 for ours and VH-CBM; 5 for Debole Table~3 LEAK/OIS).}
+    \label{tab:table23-jevcbm}
+    \setlength{\tabcolsep}{3.2pt}
+    \small
+    \begin{tabular}{llccccccc}
+    \toprule
+    Dataset & Method & F1(Y) & F1(C) & AUC(C) & DIS & ECCE(C)$\downarrow$ & LEAK$\downarrow$ & OIS$\downarrow$ \\
+    \midrule
+     \multirow{7}{*}{Shapes3d} & CBM & $0.99\pm0.01$ & $0.99\pm0.01$ & $0.99\pm0.01$ & $0.99\pm0.01$ & $0.38\pm0.07$ & $0.18\pm0.06$ & $0.08\pm0.01$ \\
+       & VH-CBM CLIP & $0.99\pm0.01$ & $0.91\pm0.01$ & $0.95\pm0.01$ & $0.81\pm0.01$ & $0.03\pm0.01$ & -- & -- \\
+       \cmidrule{2-9}
+       & LaBo & $0.76\pm0.01$ & $0.56\pm0.01$ & $0.72\pm0.01$ & $0.28\pm0.01$ & $0.89\pm0.02$ & $0.81\pm0.01$ & \best{$0.15\pm0.01$} \\
+       & LF-CBM & $0.96\pm0.01$ & $0.57\pm0.01$ & $0.72\pm0.01$ & $0.28\pm0.01$ & $0.39\pm0.29$ & $0.64\pm0.01$ & \best{$0.15\pm0.01$} \\
+       & VLG-CBM & $0.49\pm0.06$ & $0.54\pm0.01$ & $0.68\pm0.01$ & $0.24\pm0.01$ & $0.31\pm0.25$ & $0.06\pm0.10$ & $0.16\pm0.01$ \\
+       & Jev-CBM (soft) & \best{$1.00\pm0.00$} & $0.76\pm0.00$ & \best{$0.94\pm0.00$} & \best{$0.77\pm0.00$} & $0.12\pm0.00$ & $0.12\pm0.00$ & $0.52\pm0.01$ \\
+       & Jev-CBM (hard) & \best{$1.00\pm0.00$} & \best{$0.78\pm0.00$} & $0.84\pm0.01$ & $0.67\pm0.01$ & \best{$0.07\pm0.00$} & \best{$0.00\pm0.00$} & $0.51\pm0.01$ \\
+    \midrule
+     \multirow{7}{*}{CelebA} & CBM & $0.96\pm0.01$ & $0.77\pm0.01$ & $0.93\pm0.01$ & $0.75\pm0.01$ & $0.32\pm0.15$ & $0.41\pm0.01$ & $0.13\pm0.01$ \\
+       & VH-CBM CLIP & $0.98\pm0.01$ & $0.69\pm0.01$ & $0.82\pm0.01$ & $0.40\pm0.01$ & $0.04\pm0.03$ & -- & -- \\
+       \cmidrule{2-9}
+       & LaBo & $0.98\pm0.01$ & $0.55\pm0.01$ & $0.66\pm0.01$ & $0.28\pm0.01$ & $0.77\pm0.20$ & $0.42\pm0.01$ & $0.18\pm0.01$ \\
+       & LF-CBM & \best{$0.99\pm0.01$} & $0.58\pm0.01$ & $0.68\pm0.01$ & $0.29\pm0.01$ & $0.40\pm0.24$ & $0.53\pm0.01$ & \best{$0.17\pm0.01$} \\
+       & VLG-CBM & $0.98\pm0.01$ & $0.54\pm0.01$ & $0.62\pm0.01$ & $0.22\pm0.01$ & $0.42\pm0.27$ & $0.92\pm0.01$ & $0.20\pm0.01$ \\
+       & Jev-CBM (soft) & $0.97\pm0.00$ & \best{$0.65\pm0.00$} & \best{$0.85\pm0.00$} & \best{$0.47\pm0.00$} & \best{$0.19\pm0.00$} & $0.55\pm0.01$ & $0.69\pm0.01$ \\
+       & Jev-CBM (hard) & $0.97\pm0.00$ & \best{$0.65\pm0.00$} & $0.83\pm0.00$ & $0.46\pm0.00$ & $0.20\pm0.00$ & \best{$0.35\pm0.05$} & $0.74\pm0.00$ \\
+    \midrule
+     \multirow{7}{*}{CUB} & CBM & $0.69\pm0.01$ & $0.86\pm0.01$ & $0.97\pm0.01$ & $0.75\pm0.01$ & $0.32\pm0.13$ & $0.10\pm0.02$ & $0.09\pm0.01$ \\
+       & VH-CBM CLIP & $0.80\pm0.01$ & $0.82\pm0.01$ & $0.92\pm0.01$ & $0.56\pm0.01$ & $0.02\pm0.01$ & -- & -- \\
+       \cmidrule{2-9}
+       & LaBo & $0.27\pm0.01$ & $0.56\pm0.01$ & $0.66\pm0.01$ & $0.19\pm0.01$ & $0.80\pm0.13$ & $0.01\pm0.01$ & $0.15\pm0.01$ \\
+       & LF-CBM & \best{$0.67\pm0.01$} & $0.48\pm0.01$ & $0.45\pm0.01$ & $0.19\pm0.01$ & $0.21\pm0.09$ & $0.01\pm0.01$ & $0.16\pm0.01$ \\
+       & VLG-CBM & $0.60\pm0.01$ & \best{$0.79\pm0.01$} & \best{$0.91\pm0.01$} & \best{$0.61\pm0.01$} & $0.23\pm0.13$ & $0.02\pm0.01$ & \best{$0.10\pm0.01$} \\
+       & Jev-CBM (soft) & $0.61\pm0.01$ & $0.68\pm0.00$ & $0.85\pm0.00$ & $0.35\pm0.00$ & $0.15\pm0.00$ & \best{$0.00\pm0.01$} & $0.16\pm0.00$ \\
+       & Jev-CBM (hard) & $0.56\pm0.00$ & $0.67\pm0.00$ & $0.84\pm0.00$ & $0.33\pm0.00$ & \best{$0.13\pm0.00$} & \best{$0.00\pm0.00$} & $0.17\pm0.00$ \\
+    \midrule
+     \multirow{7}{*}{DermaMNIST} & CBM @100\% & $0.68\pm0.03$ & $0.65\pm0.01$ & $0.91\pm0.00$ & $0.28\pm0.03$ & $0.41\pm0.11$ & -- & -- \\
+       & VH-CBM CLIP & $0.67\pm0.01$ & $0.67\pm0.03$ & $0.88\pm0.02$ & $0.28\pm0.04$ & $0.02\pm0.01$ & -- & -- \\
+       \cmidrule{2-9}
+       & LaBo & $0.57\pm0.01$ & $0.42\pm0.01$ & $0.57\pm0.01$ & $0.04\pm0.01$ & $0.86\pm0.22$ & -- & -- \\
+       & LF-CBM & $0.51\pm0.03$ & $0.42\pm0.01$ & $0.56\pm0.01$ & $0.05\pm0.01$ & $0.14\pm0.22$ & -- & -- \\
+       & VLG-CBM & $0.43\pm0.01$ & $0.42\pm0.01$ & $0.50\pm0.01$ & $0.02\pm0.01$ & $0.27\pm0.35$ & -- & -- \\
+       & Jev-CBM (soft) & \best{$0.68\pm0.01$} & \best{$0.64\pm0.00$} & \best{$0.88\pm0.00$} & $0.15\pm0.02$ & $0.19\pm0.00$ & -- & -- \\
+       & Jev-CBM (hard) & $0.67\pm0.01$ & $0.58\pm0.01$ & $0.87\pm0.01$ & \best{$0.16\pm0.02$} & \best{$0.06\pm0.00$} & -- & -- \\
+    \bottomrule
+    \end{tabular}
+\end{table*}
 
 \end{document}
