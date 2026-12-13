@@ -121,99 +121,162 @@ def verdicts(g, m):
 
 
 # --------------------------------------------------------------- figures
+# Shared palette: cool = intact/clean, warm = erased/edited, grey = id-only.
+COL = dict(id="#9AA0A6", clean="#2C7FB8", chance="#222222",
+           recall="#C51B7D", pos="#FDB863", erased="#C51B7D", control="#2C7FB8",
+           achromatic="#7F7F7F", edit="#C51B7D", spine="#555555")
+
+
 def save(fig, name):
     """Save a figure as PDF and PNG next to this script."""
-    fig.savefig(OUT_DIR / f"{name}.pdf")
-    fig.savefig(OUT_DIR / f"{name}.png", dpi=200)
+    fig.savefig(OUT_DIR / f"{name}.pdf", bbox_inches="tight")
+    fig.savefig(OUT_DIR / f"{name}.png", dpi=220, bbox_inches="tight")
     plt.close(fig)
 
 
-def err(res, key):
-    """Asymmetric error-bar array for a metric from the bootstrap result (value, lo, hi)."""
-    v, lo, hi = res[0][key], res[1][key], res[2][key]
-    return [[max(v - lo, 0)], [max(hi - v, 0)]]
+def style_ax(ax):
+    """Light grid, no top/right spines, readable tick labels."""
+    ax.grid(axis="y", color="#E6E6E6", linewidth=0.8, zorder=0)
+    ax.set_axisbelow(True)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.spines["left"].set_color(COL["spine"])
+    ax.spines["bottom"].set_color(COL["spine"])
+    ax.tick_params(labelsize=10, colors=COL["spine"])
+
+
+def errs(R, names, key, scale=1):
+    """Asymmetric yerr arrays (lo, hi) across datasets for one metric."""
+    lo = [max(R[n][0][key] - R[n][1][key], 0) * scale for n in names]
+    hi = [max(R[n][2][key] - R[n][0][key], 0) * scale for n in names]
+    return [lo, hi]
 
 
 def fig_grounding(R, V):
-    """ID-level (id vs clean) and pixel-level (erased vs control drops) contamination figure."""
-    fig, axes = plt.subplots(1, 2, figsize=(11, 5), constrained_layout=True)
+    """ID-level (id vs clean) and pixel-level (erased drops) contamination figure."""
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.2), constrained_layout=True)
     names = list(R)
+    x = np.arange(len(names))
+    w = 0.34
+    ekw = dict(ecolor="#444444", capsize=3, lw=1)
+
     # Left: ID-level check.
     ax = axes[0]
+    style_ax(ax)
+    ax.bar(x - w / 2, [R[n][0]["id_bacc"] for n in names], w, color=COL["id"],
+           edgecolor="white", linewidth=0.6, label="ID only", zorder=2,
+           yerr=errs(R, names, "id_bacc"), error_kw=ekw)
+    ax.bar(x + w / 2, [R[n][0]["clean_bacc"] for n in names], w, color=COL["clean"],
+           edgecolor="white", linewidth=0.6, label="Clean image", zorder=2,
+           yerr=errs(R, names, "clean_bacc"), error_kw=ekw)
     for j, n in enumerate(names):
-        for off, key, col, lab in [(-0.2, "id_bacc", "#999999", "id_only"), (0.2, "clean_bacc", "#4C72B0", "clean_image")]:
-            ax.bar(j + off, R[n][0][key], 0.4, color=col, label=lab if j == 0 else None,
-                   yerr=err(R[n], key), capsize=3)
-        ax.hlines(R[n][3]["chance"], j - 0.4, j + 0.4, color="black", linestyle="--", linewidth=1,
-                  label="chance" if j == 0 else None)
-    ax.set_xticks(range(len(names)))
-    ax.set_xticklabels(names)
-    ax.set_ylabel("Balanced accuracy (95% CI)")
-    ax.set_ylim(0, 1)
-    ax.set_title("ID-level check")
-    ax.legend(frameon=False, fontsize=8, loc="upper left")
-    # Right: pixel-level check (erased drops only; DermaMNIST has no control concepts).
+        ax.hlines(R[n][3]["chance"], j - 0.42, j + 0.42, color=COL["chance"],
+                  linestyle="--", linewidth=1.2, zorder=3,
+                  label="Chance" if j == 0 else None)
+    ax.set_xticks(x)
+    ax.set_xticklabels(names, fontsize=11)
+    ax.set_ylabel("Balanced accuracy", fontsize=11, fontweight="bold")
+    ax.set_ylim(0, 1.05)
+    ax.set_xlim(-0.55, len(names) - 0.45)
+    ax.set_title("ID-level check", fontsize=12, pad=8, fontweight="bold")
+    ax.legend(frameon=False, fontsize=9, loc="upper left", ncols=1)
+
+    # Right: pixel-level check on erased concepts.
     ax = axes[1]
-    bars = [("Recall drop", "erased_recall_drop", "#C44E52"),
-            ("Pos. rate drop", "erased_posrate_drop", "#DD8452")]
-    for j, n in enumerate(names):
-        for k, (lab, key, col) in enumerate(bars):
-            ax.bar(j + (k - 0.5) * 0.4, R[n][0][key] * 100, 0.4, color=col,
-                   label=lab if j == 0 else None, yerr=np.array(err(R[n], key)) * 100, capsize=2)
-    ax.axhline(50, color="black", linestyle="--", linewidth=0.8, label="50% pass threshold")
-    ax.axhline(0, color="black", linewidth=0.8)
-    ax.set_xlim(-0.5, len(names) - 0.5)
-    ax.set_xticks(range(len(names)))
-    ax.set_xticklabels(names)
-    ax.set_ylabel("Relative drop on erased concepts (%)")
-    ax.set_title("Pixel-level check")
-    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    style_ax(ax)
+    ax.axhspan(50, 115, color="#E8F5E9", zorder=0)  # pass region above threshold
+    ax.bar(x - w / 2, [R[n][0]["erased_recall_drop"] * 100 for n in names], w,
+           color=COL["recall"], edgecolor="white", linewidth=0.6, label="Recall drop", zorder=2,
+           yerr=errs(R, names, "erased_recall_drop", 100), error_kw=ekw)
+    ax.bar(x + w / 2, [R[n][0]["erased_posrate_drop"] * 100 for n in names], w,
+           color=COL["pos"], edgecolor="white", linewidth=0.6, label="Positive-rate drop", zorder=2,
+           yerr=errs(R, names, "erased_posrate_drop", 100), error_kw=ekw)
+    ax.axhline(50, color=COL["chance"], linestyle="--", linewidth=1.2, zorder=3,
+               label="50% pass threshold")
+    ax.set_xticks(x)
+    ax.set_xticklabels(names, fontsize=11)
+    ax.set_ylabel("Relative drop (%)", fontsize=11, fontweight="bold")
+    ax.set_ylim(0, 115)
+    ax.set_xlim(-0.55, len(names) - 0.45)
+    ax.set_title("Pixel-level check", fontsize=12, pad=8, fontweight="bold")
+    ax.legend(frameon=False, fontsize=9, loc="upper left")
     save(fig, "contamination_grounding")
 
 
 def fig_per_concept(Ds):
-    """Per-concept balanced accuracy: CUB scatter, CelebA dumbbell, grouped bars for DermaMNIST.
-
-    Only datasets present in Ds get a panel. Optional appendix detail.
-    """
+    """Per-concept balanced accuracy: CUB scatter, CelebA dumbbell, DermaMNIST bars."""
     present = [n for n in ["CUB", "CelebA", "DermaMNIST"] if n in Ds]
-    fig, axes = plt.subplots(1, len(present), figsize=(5.7 * len(present), 7), constrained_layout=True, squeeze=False)
+    fig, axes = plt.subplots(1, len(present), figsize=(5.8 * len(present), 7.2),
+                             constrained_layout=True, squeeze=False)
     pc = lambda D, a, c: col_stats(D["Tn"][c], D["Pn"][a][c])[0]
     for name, ax in zip(present, axes[0]):
-        D = Ds[name]
-        d = D["data"]
+        D, d = Ds[name], Ds[name]["data"]
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.tick_params(labelsize=9, colors=COL["spine"])
         if name == "CUB":
-            for label, col, sel in [("erased color", "#C44E52", d["erased"]), ("control (non-color)", "#4C72B0", d["control"]),
-                                    ("achromatic color", "#999999", [c for c in D["concepts"] if c not in d["erased"] + d["control"]])]:
-                ax.scatter([pc(D, "clean_image", c) for c in sel], [pc(D, "counterfactual_image", c) for c in sel],
-                           s=18, color=col, alpha=0.8, label=f"{label} ({len(sel)})")
-            ax.plot([0.4, 1], [0.4, 1], "k--", linewidth=1)
-            ax.set(xlabel="clean_image balanced acc", ylabel="counterfactual (grayscale) balanced acc", title="CUB (112 concepts)")
-            ax.legend(frameon=False, fontsize=8, loc="upper left")
+            ax.grid(color="#EEEEEE", linewidth=0.8, zorder=0)
+            ax.set_axisbelow(True)
+            layers = [
+                ("Achromatic color", COL["achromatic"],
+                 [c for c in D["concepts"] if c not in d["erased"] + d["control"]], 28, 0.55),
+                ("Control (non-color)", COL["control"], d["control"], 36, 0.75),
+                ("Erased color", COL["erased"], d["erased"], 42, 0.9),
+            ]
+            for label, col, sel, size, alpha in layers:
+                ax.scatter([pc(D, "clean_image", c) for c in sel],
+                           [pc(D, "counterfactual_image", c) for c in sel],
+                           s=size, color=col, alpha=alpha, edgecolors="white", linewidths=0.4,
+                           zorder=2, label=f"{label} ({len(sel)})")
+            ax.plot([0.4, 1], [0.4, 1], color=COL["chance"], linestyle="--", linewidth=1.1, zorder=1)
+            ax.set_xlim(0.4, 1.02)
+            ax.set_ylim(0.4, 1.02)
+            ax.set_xlabel("Clean balanced accuracy", fontsize=10)
+            ax.set_ylabel("Grayscale balanced accuracy", fontsize=10, fontweight="bold")
+            ax.set_title("CUB (112 concepts)", fontsize=12, pad=8, fontweight="bold")
+            ax.legend(frameon=False, fontsize=9, loc="upper left")
         elif name == "CelebA":
+            ax.grid(axis="x", color="#EEEEEE", linewidth=0.8, zorder=0)
+            ax.set_axisbelow(True)
             cl = pd.Series({c: pc(D, "clean_image", c) for c in D["concepts"]}).sort_values()
             for y, c in enumerate(cl.index):
                 cf = pc(D, "counterfactual_image", c)
-                ax.plot([cl[c], cf], [y, y], color="#bbbbbb", zorder=1)
-                ax.scatter(cl[c], y, color="#4C72B0", s=14, zorder=2, label="clean" if y == 0 else None)
-                ax.scatter(cf, y, color="#C44E52", s=14, zorder=2, label="lower-face mask" if y == 0 else None)
+                ax.plot([cl[c], cf], [y, y], color="#D0D0D0", linewidth=1.2, zorder=1)
+                ax.scatter(cl[c], y, color=COL["clean"], s=22, zorder=2,
+                           edgecolors="white", linewidths=0.3, label="Clean" if y == 0 else None)
+                ax.scatter(cf, y, color=COL["edit"], s=22, zorder=2,
+                           edgecolors="white", linewidths=0.3, label="Lower-face mask" if y == 0 else None)
             ax.set_yticks(range(len(cl)))
-            ax.set_yticklabels([c.replace("_", " ") for c in cl.index], fontsize=7)
+            ax.set_yticklabels([c.replace("_", " ") for c in cl.index], fontsize=8)
             for t, c in zip(ax.get_yticklabels(), cl.index):
-                t.set_color("#C44E52" if c in d["erased"] else "#4C72B0" if c in d["control"] else "black")
-            ax.axvline(0.5, color="black", linestyle="--", linewidth=1)
-            ax.set(xlabel="Balanced accuracy", title="CelebA (red label = erased, blue = control)")
-            ax.legend(frameon=False, fontsize=8, loc="lower right")
+                if c in d["erased"]:
+                    t.set_color(COL["erased"])
+                    t.set_fontweight("bold")
+                elif c in d["control"]:
+                    t.set_color(COL["control"])
+            ax.axvline(0.5, color=COL["chance"], linestyle="--", linewidth=1.1)
+            ax.set_xlabel("Balanced accuracy", fontsize=10)
+            ax.set_title("CelebA (red = erased, blue = control)", fontsize=12, pad=8, fontweight="bold")
+            ax.legend(frameon=False, fontsize=9, loc="lower right")
+            ax.set_xlim(0.45, 1.02)
         else:
+            ax.grid(axis="x", color="#EEEEEE", linewidth=0.8, zorder=0)
+            ax.set_axisbelow(True)
             n_c = len(D["concepts"])
-            for k, (a, col) in enumerate([("clean_image", "#4C72B0"), ("id_only", "#999999"), ("counterfactual_image", "#C44E52")]):
-                ax.barh(np.arange(n_c) + (k - 1) * 0.27, [pc(D, a, c) for c in D["concepts"]], 0.27, color=col, label=a)
+            h = 0.24
+            arms = [("Clean image", "clean_image", COL["clean"]),
+                    ("ID only", "id_only", COL["id"]),
+                    ("Center mask", "counterfactual_image", COL["edit"])]
+            for k, (lab, a, col) in enumerate(arms):
+                ax.barh(np.arange(n_c) + (k - 1) * h, [pc(D, a, c) for c in D["concepts"]],
+                        h, color=col, edgecolor="white", linewidth=0.4, label=lab, zorder=2)
             ax.set_yticks(range(n_c))
-            ax.set_yticklabels([c.replace("_", " ") + (" (erased)" if c in d["erased"] and d["control"] else " (control)" if c in d["control"] else "")
-                                for c in D["concepts"]], fontsize=8)
-            ax.axvline(0.5, color="black", linestyle="--", linewidth=1)
-            ax.set(xlabel="Balanced accuracy", title=f"{name} ({n_c} concepts)")
-            ax.legend(frameon=False, fontsize=8, loc="upper right")
+            ax.set_yticklabels([c.replace("_", " ") for c in D["concepts"]], fontsize=9)
+            ax.axvline(0.5, color=COL["chance"], linestyle="--", linewidth=1.1)
+            ax.set_xlabel("Balanced accuracy", fontsize=10)
+            ax.set_title(f"{name} ({n_c} concepts)", fontsize=12, pad=8, fontweight="bold")
+            ax.legend(frameon=False, fontsize=9, loc="upper right")
+            ax.set_xlim(0, 0.95)
     save(fig, "per_concept_breakdown")
 
 
