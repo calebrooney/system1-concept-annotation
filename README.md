@@ -68,19 +68,10 @@ python eval_annotations.py
 
 ## Train concept bottleneck models
 
-Cache CLIP embeddings, then train CLIP and ResNet runs:
+Train ResNet-18 sequential CBMs with soft and hard FullJev targets (three seeds):
 
 ```bash
-bash jevh/run_all_clip.sh
-bash jevh/run_all_resnet.sh
-```
-
-Or train one backbone by hand:
-
-```bash
-python -m jevh.embed_clip --dataset all --split all
-python train_cbm.py --backbone clip --dataset all --targets soft jevh_no_calib --seed 132 213 312
-python train_cbm.py --backbone resnet --dataset all --targets soft jevh_no_calib --seed 132 213 312 --batch-size 256
+python train_cbm.py --backbone resnet --dataset all --targets soft hard --seed 132 213 312 --batch-size 256
 ```
 
 ## Evaluate trained models
